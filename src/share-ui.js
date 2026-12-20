@@ -18,8 +18,12 @@ export function installShare({ t, getReports }) {
     $('share-help').textContent = t(spending ? 'shareSpendingHelp' : 'shareHelp');
     csv.hidden = spending;
     error.textContent = '';
-    if (spending) drawSpendingShare(preview, reports.spending, language.value);
-    else drawReport(preview, reports.balance, language.value);
+    const today = new Date();
+    const month = String(today.getMonth() + 1).padStart(2, '0');
+    const day = String(today.getDate()).padStart(2, '0');
+    const reportDate = `${today.getFullYear()}-${month}-${day}`;
+    if (spending) drawSpendingShare(preview, { ...reports.spending, reportDate }, language.value);
+    else drawReport(preview, { ...reports.balance, reportDate }, language.value);
     preview.parentElement.scrollTop = 0;
   }
 

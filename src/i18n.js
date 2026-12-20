@@ -235,6 +235,7 @@ const financialCopy = {
   spendingAnonymousCard: ['Card {count}', '卡片 {count}'],
   spendingAnonymousAccount: ['Account {count}', '账户 {count}'],
   shareReportType: ['Report type', '报告类型'],
+  shareReportDate: ['Report date', '报告日期'],
   shareBalance: ['Balances', '余额'],
   shareSpending: ['Spending', '支出'],
   shareSpendingHelp: ['Includes the selected period, spending charts, and averages. Account and card names are replaced with generic labels.', '包含所选期间、支出图表和平均值。账户和信用卡名称以通用标签代替。'],

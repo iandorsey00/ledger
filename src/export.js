@@ -50,6 +50,10 @@ export function drawReport(canvas, report, mode, currency = 'USD') {
     ? label(report.viewKey, mode) : label('account', mode);
   const periodName = report.periodKey ? label(report.periodKey, mode) : report.periodLabel || '';
   context.fillStyle = '#63635f'; context.font = '24px Helvetica Neue, Arial, sans-serif'; context.fillText(`${viewName} · ${label('summaryOnly', mode)}`, 72, 124);
+  if (report.reportDate) {
+    context.font = '21px Helvetica Neue, Arial, sans-serif';
+    context.fillText(`${label('shareReportDate', mode)} · ${report.reportDate}`, 72, 156);
+  }
   context.fillStyle = '#63635f'; context.font = '22px Helvetica Neue, Arial, sans-serif'; context.fillText(label('currentBalance', mode), 72, 205);
   context.fillStyle = '#181817'; context.font = '700 62px Helvetica Neue, Arial, sans-serif'; context.fillText(money(report.ending.balance), 72, 274);
   context.fillStyle = '#63635f'; context.font = '22px Helvetica Neue, Arial, sans-serif'; context.fillText(label('balanceChange', mode), 680, 205);
@@ -57,7 +61,9 @@ export function drawReport(canvas, report, mode, currency = 'USD') {
   context.fillStyle = '#181817'; context.font = '700 42px Helvetica Neue, Arial, sans-serif'; context.fillText(changeText, 680, 268);
   const beginningDates=dateParts(report.beginning.date,{year:'numeric',month:'short',day:'numeric'}), endingDates=dateParts(report.ending.date,{year:'numeric',month:'short',day:'numeric'});
   context.fillStyle = '#63635f'; context.font = '21px Helvetica Neue, Arial, sans-serif'; beginningDates.forEach((date,index)=>context.fillText(`${date}  →  ${endingDates[index]}`,680,308+index*27));
-  context.fillStyle = '#63635f'; context.font = '21px Helvetica Neue, Arial, sans-serif'; context.fillText(`${label('reportingPeriod', mode)} · ${periodName}`, 72, 372);
+  const requestedPeriod = report.requestedStart && report.requestedEnd ? `${report.requestedStart} – ${report.requestedEnd}` : '';
+  const periodText = [label('reportingPeriod', mode), periodName, requestedPeriod].filter(Boolean).join(' · ');
+  context.fillStyle = '#63635f'; context.font = '21px Helvetica Neue, Arial, sans-serif'; context.fillText(periodText, 72, 372);
   context.fillStyle = '#181817'; context.font = '700 26px Helvetica Neue, Arial, sans-serif'; context.fillText(label('balanceHistory', mode), 72, 416);
   const x = 72, y = 450, w = 1056, h = 260;
   const values = report.observations.map(item => item.balance);

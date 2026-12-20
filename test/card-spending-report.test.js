@@ -111,13 +111,16 @@ test('spending PNG aligns amounts and percentages and draws generic cards and bi
   };
   const canvas = { getContext: () => ctx };
   drawSpendingPng(canvas, {
-    report, range: period, colors, categoryColor, byCategory: [{ amount: 116, label: 'Groceries', color: categoryColor('groceries') }],
+    report, range: period, reportDate: '2026-04-08', colors, categoryColor,
+    byCategory: [{ amount: 116, label: 'Groceries', color: categoryColor('groceries') }],
     byCard: [{ amount: 34, label: 'Card 1', color: '#053569' }, { amount: 82, label: 'Card 2', color: '#943600' }],
     monthFormatter: new Intl.DateTimeFormat('en-US', { month: 'short', year: 'numeric', timeZone: 'UTC' }),
     secondaryMonthFormatter: new Intl.DateTimeFormat('zh-CN', { month: 'short', year: 'numeric', timeZone: 'UTC' }),
     t: value => value, money: value => `$${value.toFixed(2)}`
   });
   assert.equal(canvas.width, 1200);
+  assert.ok(labels.includes('shareReportDate · 2026-04-08'));
+  assert.ok(labels.includes(`reportingPeriod · ${period.startDate} – ${period.endDate}`));
   assert.ok(labels.includes('Card 1') && labels.includes('Card 2'));
   const amounts = ['$34.00', '$82.00'].map(value => positions.get(value));
   const shares = ['29.3%', '70.7%'].map(value => positions.get(value));

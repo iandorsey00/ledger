@@ -168,7 +168,7 @@ function spendingMonthFormatter(locale) {
   return new Intl.DateTimeFormat(locale, { month: 'short', year: 'numeric', timeZone: 'UTC' });
 }
 
-export function drawSpendingShare(canvas, { report, range, byCategory, byCard, stacks, heading, accountSpending, sourcePieTitle }, language) {
+export function drawSpendingShare(canvas, { report, range, reportDate, byCategory, byCard, stacks, heading, accountSpending, sourcePieTitle }, language) {
   const style = getComputedStyle(document.documentElement);
   const read = token => style.getPropertyValue(token).trim();
   const colors = {
@@ -181,7 +181,7 @@ export function drawSpendingShare(canvas, { report, range, byCategory, byCard, s
   const t = key => label(key, language);
   const publicSource = t(accountSpending ? 'spendingAnonymousAccount' : 'spendingAnonymousCard');
   drawSpendingPng(canvas, {
-    report, range, money: currency.format, t, stacks, heading, sourcePieTitle, colors,
+    report, range, reportDate, money: currency.format, t, stacks, heading, sourcePieTitle, colors,
     monthFormatter: spendingMonthFormatter(locale),
     secondaryMonthFormatter: language === 'bi' ? spendingMonthFormatter('zh-CN') : undefined,
     categoryColor: key => color(categoryToken(key)),

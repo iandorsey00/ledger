@@ -51,7 +51,7 @@ function drawPie(ctx, series, heading, nameColumn, x, y, availableWidth, { money
   }
 }
 
-export function drawSpendingPng(canvas, { report, range, byCategory, byCard, monthFormatter, secondaryMonthFormatter, money, t, colors, categoryColor,
+export function drawSpendingPng(canvas, { report, range, reportDate, byCategory, byCard, monthFormatter, secondaryMonthFormatter, money, t, colors, categoryColor,
   stacks = spendingStacks(report.months), heading = 'cardSpending', sourcePieTitle = 'spendingCardPie' }) {
   const monthsPerRow = Math.min(10, report.months.length);
   const rows = Math.ceil(report.months.length / monthsPerRow);
@@ -77,7 +77,12 @@ export function drawSpendingPng(canvas, { report, range, byCategory, byCard, mon
   ctx.fillText(t(heading), padding, 68, pageWidth);
   ctx.fillStyle = colors.muted;
   ctx.font = font(18);
-  ctx.fillText(`${range.startDate} – ${range.endDate}`, padding, 100, pageWidth);
+  ctx.fillText(`${t('reportingPeriod')} · ${range.startDate} – ${range.endDate}`, padding, 100, pageWidth * 0.6);
+  if (reportDate) {
+    ctx.textAlign = 'right';
+    ctx.fillText(`${t('shareReportDate')} · ${reportDate}`, width - padding, 100, pageWidth * 0.35);
+    ctx.textAlign = 'left';
+  }
   ctx.fillText(t('netSpending'), padding, 143, 380);
   ctx.fillText(t('spendingMonthlyAverage'), padding + 405, 143, 400);
   ctx.font = `650 ${font(30)}`;
