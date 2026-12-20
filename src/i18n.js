@@ -50,3 +50,59 @@ export function label(key, mode = 'en') {
   if (mode === 'bi') return `${messages.en[key]} / ${messages.zh[key]}`;
   return messages[mode]?.[key] || messages.en[key] || key;
 }
+
+const handoffCopy = {
+  inbox: ['Import inbox', '导入收件箱'],
+  inboxHelp: ['Drop CSV or TSV statements, or choose files to review them together.', '拖入 CSV 或 TSV 对账单，或选择多个文件一起审核。'],
+  statementFiles: ['Statement files', '对账单文件'],
+  confirmStatementBalances: ['I checked the accounts, date columns, and posted balances in USD.', '我已核对账户、日期列和以美元计的已入账余额。'],
+  removeFile: ['Remove file', '移除文件'],
+  invalidRange: ['Choose a start date on or before the end date.', '请选择不晚于结束日期的开始日期。'],
+  choose: ['Choose…', '请选择…'],
+  files: ['files', '个文件'],
+  duplicateFile: ['This file has already been included. It will be skipped.', '此文件已包含在内，将跳过。'],
+  mappingNeeded: ['Choose the date and posted balance columns.', '请选择日期列和已入账余额列。'],
+  accountNeeded: ['Choose a destination account.', '请选择导入账户。'],
+  orderNeeded: ['Confirm row order to identify the last posted balance for each day.', '请确认行顺序，以识别每日最后一笔已入账余额。'],
+  invalidRows: ['Check the selected columns for unsupported dates or balances.', '请检查所选列中是否有不支持的日期或余额。'],
+  invalidStatement: ['This file could not be read as a single-account UTF-8 CSV or TSV with headers.', '无法将此文件识别为带表头的单账户 UTF-8 CSV 或 TSV。'],
+  unsupportedCurrency: ['This balance dashboard currently supports USD statements. This file uses another currency.', '余额面板目前支持美元对账单。此文件使用其他币种。'],
+  fileLimit: ['Up to 30 files can be reviewed at a time.', '每次最多可审核 30 个文件。'],
+  overlap: ['This period overlaps recorded balances for this account.', '此期间与该账户已有的余额记录重叠。'],
+  balanceConflict: ['Some dates have a different balance already recorded.', '部分日期已有不同的余额记录。'],
+  batchConflict: ['Two files disagree on an account balance for the same date. Remove one of them and review again.', '两个文件对同一账户同一天的余额记录不一致。请移除其中一个后重新审核。'],
+  replaceDates: ['Replace conflicting balances on the listed dates', '替换所列日期中冲突的余额'],
+  rememberSource: ['Remember this account and these columns for this statement source', '记住此来源对应的账户和所选列'],
+  rememberColumns: ['Remember these columns for this file layout', '记住此文件格式的所选列'],
+  dateFormat: ['Numeric date order', '数字日期顺序'],
+  monthFirst: ['Month / day / year', '月 / 日 / 年'],
+  dayFirst: ['Day / month / year', '日 / 月 / 年'],
+  dateFormatNeeded: ['Confirm whether numeric dates put the month or day first.', '请确认数字日期中的月份和日期顺序。'],
+  loadDemo: ['Load fictional sample balances on a fresh install', '在首次使用时加载虚构示例余额'],
+  storage: ['Storage', '存储'],
+  storageHelp: ['Save an encrypted backup somewhere outside this project. Keep its passphrase separately.', '请将加密备份保存到项目目录之外，并单独保管口令。'],
+  storageError: ['Ledger could not save or read local data. Close other Ledger tabs and reload before retrying.', '无法读写本地数据。请关闭其他 Ledger 标签页，重新加载后再试。'],
+  passphrase: ['Passphrase', '口令'],
+  confirmPassphrase: ['Confirm passphrase', '确认口令'],
+  passphraseMismatch: ['Enter the same passphrase in both fields.', '请在两个字段中输入相同的口令。'],
+  createVault: ['Create encrypted storage', '创建加密存储'],
+  createVaultHelp: ['Choose a long, unique passphrase (at least 12 characters). Existing balances in this browser will be migrated. Keep the passphrase safe. It is needed to open backups.', '请选择至少 12 个字符的独立长口令。此浏览器中的现有余额将迁移。请妥善保管口令，打开备份时需要使用。'],
+  unlock: ['Unlock Ledger', '解锁 Ledger'],
+  unlockHelp: ['Enter your passphrase to open your local ledger.', '请输入口令以打开本地账本。'],
+  unlockError: ['Could not unlock Ledger. Check your passphrase and try again.', '无法解锁 Ledger。请检查口令并重试。'],
+  backup: ['Download backup', '下载备份'],
+  lock: ['Lock Ledger', '锁定 Ledger'],
+  restore: ['Restore backup', '恢复备份'],
+  restoreHelp: ['Restoring replaces the current ledger and uses the backup’s passphrase. Download your current backup first.', '恢复会替换当前账本并使用备份的口令。请先下载当前备份。'],
+  backupFile: ['Backup file', '备份文件'],
+  confirmRestore: ['Replace the current ledger with this backup', '用此备份替换当前账本'],
+  restoreRequired: ['Choose a backup, enter its passphrase, and confirm replacement.', '请选择备份、输入其口令，并确认替换。'],
+  restoreError: ['Could not restore this backup. Check the file and its passphrase.', '无法恢复此备份。请检查文件和口令。'],
+  importHistory: ['Import history', '导入历史'],
+  undoImport: ['Undo latest import', '撤销最近一次导入'],
+  undoConflict: ['A balance was edited after the import. Undo would overwrite the edit.', '导入后有余额被编辑。撤销会覆盖该编辑。']
+};
+for (const [key, [en, zh]] of Object.entries(handoffCopy)) {
+  messages.en[key] = en;
+  messages.zh[key] = zh;
+}

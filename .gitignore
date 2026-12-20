@@ -11,3 +11,11 @@ dist/
 *.ofx
 exports/
 private-data/
+output/
+*.ledger-backup
+*.tsv
+*.xlsx
+*.pdf
+*.docx
+*.log
+.env*

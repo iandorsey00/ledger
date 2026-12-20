@@ -1,0 +1,230 @@
+import { maxStatementSize } from './csv.js';
+import { applyImport, previewStatement, readStatement } from './imports.js';
+import { getLedger, updateLedger } from './storage.js';
+
+export function installInbox({ t, accountName, onImport }) {
+  const $ = id => document.getElementById(id);
+  const dialog = $('import-dialog');
+  const input = $('statement-files');
+  const zone = $('drop-zone');
+  const submit = $('import-submit');
+  const confirmation = $('confirm-statement-balances');
+  let files = [];
+  let loading = false;
+  let saving = false;
+
+  function addSelect(card, title, options, value, onChange) {
+    const label = document.createElement('label');
+    label.textContent = title;
+    const select = document.createElement('select');
+    for (const [key, display] of options) select.add(new Option(display, key));
+    select.value = value;
+    select.addEventListener('change', () => onChange(select.value));
+    label.append(select);
+    card.append(label);
+    return select;
+  }
+
+  function checkbox(card, title, checked, onChange) {
+    const label = document.createElement('label');
+    label.className = 'check-row';
+    const input = document.createElement('input');
+    input.type = 'checkbox';
+    input.checked = checked;
+    input.addEventListener('change', () => onChange(input.checked));
+    label.append(input, document.createTextNode(title));
+    card.append(label);
+  }
+
+  function status(card, content) {
+    const note = document.createElement('p');
+    note.className = 'import-note';
+    note.textContent = content;
+    card.append(note);
+  }
+
+  function render(focusId) {
+    const list = $('statement-list');
+    list.replaceChildren();
+    submit.disabled = true;
+    input.disabled = loading || saving;
+    $('import-add-account').disabled = loading || saving;
+    dialog.querySelectorAll('.close-dialog').forEach(button => { button.disabled = loading || saving; });
+    if (!files.length) return;
+    const ledger = getLedger();
+    const hashes = new Set(ledger.imports.flatMap(entry => entry.files.map(file => file.hash)));
+    const storedBalances = new Map(ledger.observations.map(item => [JSON.stringify([item.accountId, item.date]), item.balance]));
+    let ready = 0;
+    let blocked = false;
+    files.forEach((file, index) => {
+      const card = document.createElement('fieldset');
+      card.className = 'statement-card';
+      const title = document.createElement('legend');
+      title.textContent = file.name;
+      card.append(title);
+      list.append(card);
+      const remove = document.createElement('button');
+      remove.className = 'quiet';
+      remove.type = 'button';
+      remove.textContent = t('removeFile');
+      remove.addEventListener('click', () => { files.splice(index, 1); render(); input.focus(); });
+      card.append(remove);
+      card.disabled = loading || saving;
+      if (file.error) {
+        blocked = true;
+        status(card, t(file.error));
+        return;
+      }
+      if (hashes.has(file.hash)) {
+        status(card, t('duplicateFile'));
+        return;
+      }
+      hashes.add(file.hash);
+      const set = (property, value) => {
+        file[property] = value;
+        file.replace = false;
+        confirmation.checked = false;
+        render(`statement-${index}-${property}`);
+      };
+      const accounts = ledger.accounts.map(account => [account.id, accountName(account)]);
+      const columns = file.parsed.headers.map(header => [header, header]);
+      const placeholder = [['', t('choose')]];
+      const addField = (property, title, options) => {
+        const control = addSelect(card, t(title), [...placeholder, ...options], file[property], value => set(property, value));
+        control.id = `statement-${index}-${property}`;
+      };
+      addField('accountId', 'account', accounts);
+      addField('date', 'dateColumn', columns);
+      addField('balance', 'balanceColumn', columns);
+      const preview = previewStatement(file);
+      if (preview.issue === 'dateFormatNeeded' || file.dateFormat) {
+        addField('dateFormat', 'dateFormat', [['month', t('monthFirst')], ['day', t('dayFirst')]]);
+      }
+      if (preview.issue === 'orderNeeded' || file.order) {
+        addField('order', 'rowOrder', [['ascending', t('oldestFirst')], ['descending', t('newestFirst')]]);
+      }
+      if (preview.issue) status(card, t(preview.issue));
+      const rows = preview.observations ?? [];
+      let conflict = false;
+      if (rows.length) {
+        const from = rows[0].date;
+        const to = rows.at(-1).date;
+        status(card, `${rows.length} ${t('observations')} · ${from} — ${to}`);
+        if (preview.ignoredBlankBalances) status(card, `${t('blankBalancesIgnored')} · ${preview.ignoredBlankBalances}`);
+        const sample = document.createElement('pre');
+        sample.textContent = rows.slice(0, 4).map(row => `${row.date}  ${row.balance.toFixed(2)}`).join('\n');
+        card.append(sample);
+        const overlap = ledger.imports.some(entry => entry.files.some(item => item.accountId === file.accountId && item.start <= to && item.end >= from))
+          || ledger.observations.some(item => item.accountId === file.accountId && item.date >= from && item.date <= to);
+        if (overlap) status(card, t('overlap'));
+        conflict = rows.some(row => {
+          const recorded = storedBalances.get(JSON.stringify([file.accountId, row.date]));
+          return recorded !== undefined && recorded !== row.balance;
+        });
+      }
+      if (conflict) {
+        status(card, t('balanceConflict'));
+        status(card, rows.filter(row => {
+          const recorded = storedBalances.get(JSON.stringify([file.accountId, row.date]));
+          return recorded !== undefined && recorded !== row.balance;
+        }).map(row => row.date).join(', '));
+        checkbox(card, t('replaceDates'), file.replace, value => { file.replace = value; updateSubmit(); });
+      }
+      checkbox(card, t(file.identity ? 'rememberSource' : 'rememberColumns'), file.remember, value => { file.remember = value; });
+      const canImport = () => file.accountId && !preview.issue && (!conflict || file.replace);
+      if (canImport()) ready += 1;
+      else blocked = true;
+    });
+    submit.disabled = saving || loading || !ready || blocked;
+    if (!submit.disabled) updateSubmit();
+    if (focusId) document.getElementById(focusId)?.focus();
+  }
+
+  function updateSubmit() {
+    try {
+      const result = applyImport(getLedger(), files, 'preview', new Date().toISOString());
+      submit.disabled = !confirmation.checked || !result.imported || files.some(file => file.error);
+      $('import-error').textContent = '';
+    } catch (error) {
+      submit.disabled = true;
+      if (error.message === 'batchConflict') $('import-error').textContent = t('batchConflict');
+    }
+  }
+
+  async function addFiles(newFiles) {
+    if (loading || saving) return;
+    confirmation.checked = false;
+    loading = true;
+    const incoming = Array.from(newFiles);
+    const overflow = incoming.length + files.length > 30;
+    render();
+    try {
+      const { mappings } = getLedger();
+      for (const file of incoming.slice(0, 30 - files.length)) {
+        try {
+          if (!/\.(csv|tsv)$/i.test(file.name) || file.size > maxStatementSize) throw new Error();
+          files.push({ name: file.name, ...await readStatement(await file.arrayBuffer(), mappings) });
+        } catch (error) {
+          files.push({ name: file.name, error: error.message === 'Unsupported currency' ? 'unsupportedCurrency' : 'invalidStatement' });
+        }
+      }
+    } finally {
+      loading = false;
+      input.value = '';
+      render();
+      if (overflow) $('import-error').textContent = t('fileLimit');
+    }
+  }
+
+  input.addEventListener('change', () => addFiles(input.files));
+  confirmation.addEventListener('change', () => render());
+  zone.addEventListener('dragover', event => event.preventDefault());
+  zone.addEventListener('drop', event => { event.preventDefault(); addFiles(event.dataTransfer.files); });
+  $('import-button').addEventListener('click', () => {
+    files = [];
+    input.value = '';
+    confirmation.checked = false;
+    $('import-error').textContent = '';
+    render();
+    dialog.showModal();
+  });
+  dialog.addEventListener('cancel', event => { if (saving || loading) event.preventDefault(); });
+  function discardReview() {
+    files = [];
+    input.value = '';
+    confirmation.checked = false;
+    $('import-error').textContent = '';
+    render();
+  }
+  dialog.querySelectorAll('.close-dialog').forEach(button => button.addEventListener('click', discardReview));
+  dialog.addEventListener('cancel', event => { if (!event.defaultPrevented) discardReview(); });
+  $('import-form').addEventListener('submit', async event => {
+    event.preventDefault();
+    if (saving || loading || submit.disabled || files.some(file => file.error)) return;
+    saving = true;
+    render();
+    try {
+      await updateLedger(state => applyImport(state, files, crypto.randomUUID(), new Date().toISOString()).imported > 0);
+      files = [];
+      dialog.close();
+      onImport();
+    } catch (error) {
+      const known = ['accountNeeded', 'mappingNeeded', 'orderNeeded', 'dateFormatNeeded', 'invalidRows', 'batchConflict', 'balanceConflict'];
+      $('import-error').textContent = t(known.includes(error.message) ? error.message : 'storageError');
+    } finally {
+      saving = false;
+      render();
+    }
+  });
+  return {
+    render,
+    selectAccount(id) {
+      const unresolved = files.filter(file => !file.error && !file.accountId);
+      if (unresolved.length === 1) {
+        unresolved[0].accountId = id;
+        confirmation.checked = false;
+      }
+      render();
+    }
+  };
+}
