@@ -81,6 +81,9 @@
 .spending-monthly-bars strong { margin-top: 3px; font-variant-numeric: tabular-nums; }
 .spending-monthly-bars svg { width: 100%; margin: 0; }
 .spending-monthly-bars .spending-gap { color: var(--muted); }
+.spending-chart-tooltip { position: fixed; z-index: 5; display: flex; align-items: center; gap: 8px; max-width: calc(100vw - 16px); padding: 6px 9px; border-radius: 8px; background: var(--text); color: var(--surface); font-size: 13px; overflow-wrap: anywhere; pointer-events: none; }
+.spending-chart-tooltip::before { content: ''; flex: 0 0 10px; height: 10px; border-radius: 50%; background: var(--tooltip-category-color); }
+.spending-chart-tooltip strong { white-space: nowrap; font-variant-numeric: tabular-nums; }
 .monthly-stack-help { margin-top: 4px; }
 .monthly-stack-legend, .monthly-stack-detail ul { list-style: none; margin: 12px 0; padding: 0; display: flex; flex-wrap: wrap; gap: 8px 14px; font-size: 13px; }
 .monthly-stack-legend li, .monthly-stack-detail li { display: flex; align-items: center; gap: 6px; }
@@ -100,6 +103,7 @@
 .category-totals button { display: flex; align-items: center; justify-content: space-between; gap: 10px; width: 100%; border: 0; background: transparent; padding: 4px 8px; text-align: left; font-weight: 450; }
 .category-totals button:hover, .category-totals button[aria-pressed="true"] { background: var(--bg); }
 .category-totals button[aria-pressed="true"] { box-shadow: inset 3px 0 var(--accent); }
+.category-totals button strong { color: color-mix(in srgb, var(--category-color) 75%, var(--text)); }
 .category-totals-with-averages { grid-template-columns: 1fr; margin-top: 0; }
 .category-amount-headings, .category-totals-with-averages button {
   display: grid;

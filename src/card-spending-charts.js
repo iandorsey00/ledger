@@ -7,6 +7,42 @@ const $ = id => document.getElementById(id);
 const svgNamespace = 'http://www.w3.org/2000/svg';
 const categoryToken = key => `--spending-${key.replace(/[A-Z]/g, letter => `-${letter.toLowerCase()}`)}`;
 const tokenColor = token => `var(${token}, var(--muted))`;
+export const spendingCategoryColor = key => tokenColor(categoryToken(key));
+
+function installMonthlyTooltip(t, money) {
+  const tooltip = $('card-monthly-tooltip');
+  let active;
+  const hide = () => { active = null; tooltip.hidden = true; };
+  function position() {
+    const rect = active.getBoundingClientRect();
+    const width = tooltip.offsetWidth;
+    const height = tooltip.offsetHeight;
+    const left = Math.max(8, Math.min(window.innerWidth - width - 8, rect.left + (rect.width - width) / 2));
+    const above = rect.top - height - 8;
+    const top = Math.max(8, Math.min(window.innerHeight - height - 8, above >= 8 ? above : rect.bottom + 8));
+    tooltip.style.left = `${left}px`;
+    tooltip.style.top = `${top}px`;
+  }
+  function reposition() {
+    if (!active) return;
+    if (active.matches(':hover')) position();
+    else hide();
+  }
+  window.addEventListener('scroll', reposition, { capture: true, passive: true });
+  window.addEventListener('resize', reposition);
+  document.addEventListener('keydown', event => { if (event.key === 'Escape') hide(); });
+  return {
+    show(anchor, segment) {
+      active = anchor;
+      $('card-monthly-tooltip-category').textContent = t(segment.key);
+      $('card-monthly-tooltip-amount').textContent = money(segment.amount);
+      tooltip.style.setProperty('--tooltip-category-color', spendingCategoryColor(segment.key));
+      tooltip.hidden = false;
+      position();
+    },
+    hide
+  };
+}
 
 function shape(tag, attributes) {
   const node = document.createElementNS(svgNamespace, tag);
@@ -54,7 +90,7 @@ function pie(drawing, legend, series, money, chooseCategory) {
   }));
 }
 
-function monthlyBars(layout, formatter, money, t, selected, onSelect) {
+function monthlyBars(layout, formatter, money, t, selected, tooltip, onSelect) {
   const y = fraction => 5 + fraction * (layout.height - 10);
   $('card-monthly-bars').replaceChildren(...layout.bars.map(month => {
     const item = document.createElement('li');
@@ -62,7 +98,7 @@ function monthlyBars(layout, formatter, money, t, selected, onSelect) {
     const zero = y(layout.zero);
     const line = shape('line', {
       x1: 0, y1: zero, x2: 100, y2: zero, stroke: 'var(--muted)',
-      'stroke-width': 1, 'vector-effect': 'non-scaling-stroke'
+      'stroke-width': 1, 'vector-effect': 'non-scaling-stroke', 'pointer-events': 'none'
     });
     const monthName = document.createElement('span');
     const amount = document.createElement('strong');
@@ -78,12 +114,13 @@ function monthlyBars(layout, formatter, money, t, selected, onSelect) {
     for (const segment of month.segments) {
       const bar = shape('rect', {
         x: 21, width: 58, y: y(Math.min(segment.from, segment.to)),
-        height: Math.abs(y(segment.from) - y(segment.to)), fill: tokenColor(categoryToken(segment.key)),
+        height: Math.abs(y(segment.from) - y(segment.to)), fill: spendingCategoryColor(segment.key),
         'data-category': segment.key, 'data-direction': segment.amount > 0 ? 'positive' : 'negative'
       });
-      const title = shape('title', {});
-      title.textContent = `${t(segment.key)} · ${money(segment.amount)}`;
-      bar.append(title);
+      bar.addEventListener('pointerenter', event => {
+        if (event.pointerType !== 'touch') tooltip.show(bar, segment);
+      });
+      bar.addEventListener('pointerleave', tooltip.hide);
       graph.append(bar);
     }
     graph.append(line);
@@ -103,7 +140,7 @@ function monthlyBars(layout, formatter, money, t, selected, onSelect) {
   }));
   $('card-monthly-legend').replaceChildren(...layout.categories.map(key => {
     const item = document.createElement('li');
-    item.append(colorSwatch(tokenColor(categoryToken(key))), t(key));
+    item.append(colorSwatch(spendingCategoryColor(key)), t(key));
     return item;
   }));
 }
@@ -118,7 +155,7 @@ function monthlyDetails(month, formatter, money, t) {
     const value = document.createElement('strong');
     value.textContent = money(segment.amount);
     value.className = segment.amount > 0 ? 'positive' : 'negative';
-    item.append(colorSwatch(tokenColor(categoryToken(segment.key))), t(segment.key), value);
+    item.append(colorSwatch(spendingCategoryColor(segment.key)), t(segment.key), value);
     return item;
   }));
 }
@@ -127,6 +164,7 @@ export function installSpendingCharts({ t, money, chooseCategory }) {
   let current;
   let exporting = false;
   let selectedMonth;
+  const tooltip = installMonthlyTooltip(t, money);
   const download = $('card-spending-png');
   download.addEventListener('click', async () => {
     if (exporting || !current?.report.recordedMonths) return;
@@ -159,6 +197,7 @@ export function installSpendingCharts({ t, money, chooseCategory }) {
   });
 
   return (rows, range, names, { heading, accountSpending }) => {
+    tooltip.hide();
     const report = cardSpendingReport(rows, range);
     const stacks = spendingStacks(report.months);
     const keys = [...names.keys()];
@@ -192,7 +231,7 @@ export function installSpendingCharts({ t, money, chooseCategory }) {
     if (report.recordedMonths) {
       const coverage = t('spendingMonthlyCoverage').replaceAll('{months}', report.recordedMonths).replaceAll('{total}', report.periodMonths);
       $('card-monthly-coverage').textContent = coverage;
-      monthlyBars(stacks, monthFormatter, money, t, selectedMonth, month => {
+      monthlyBars(stacks, monthFormatter, money, t, selectedMonth, tooltip, month => {
         selectedMonth = month.start === selectedMonth ? undefined : month.start;
         for (const button of $('card-monthly-bars').querySelectorAll('button[data-month]')) {
           button.setAttribute('aria-pressed', String(button.dataset.month === selectedMonth));

@@ -4,7 +4,7 @@ import { assignCardCategories, isSpending, normalizeCategoryText, recheckCardTra
 import { buildCategoryLookup } from './card-category-groups.js';
 import { installCategoryGroups } from './card-category-ui.js';
 import { installCardCategoryPicker } from './card-category-picker.js';
-import { installSpendingCharts } from './card-spending-charts.js';
+import { installSpendingCharts, spendingCategoryColor } from './card-spending-charts.js';
 import { validDate } from './domain.js';
 import { downloadText } from './export.js';
 import { getLedger, updateLedger } from './storage.js';
@@ -202,7 +202,7 @@ export function installCardSpending({ t, accountName, money, onChange }) {
     $('card-previous').disabled = !start || saving;
     $('card-next').disabled = start + pageSize >= filtered.length || saving;
     $('card-page').textContent = `${start + 1}–${Math.min(start + pageSize, filtered.length)} / ${filtered.length}`;
-    for (const button of $('card-panel').querySelectorAll('[data-category]')) {
+    for (const button of $('card-panel').querySelectorAll('button[data-category]')) {
       button.setAttribute('aria-pressed', String(button.dataset.category === filter.value));
     }
     syncSelection();
@@ -326,17 +326,16 @@ export function installCardSpending({ t, accountName, money, onChange }) {
       const total = document.createElement('strong');
       action.type = 'button';
       action.dataset.category = category;
+      action.style.setProperty('--category-color', spendingCategoryColor(category));
       action.setAttribute('aria-controls', 'card-rows');
       action.addEventListener('click', () => activateCategoryFilter(category));
       name.textContent = t(category);
       total.textContent = money(amount);
-      total.className = amount > 0 ? 'positive' : amount < 0 ? 'negative' : '';
       action.append(name, total);
       if (showAverages) {
         const average = averages.get(category);
         const value = document.createElement('strong');
         value.textContent = money(average);
-        value.className = average > 0 ? 'positive' : average < 0 ? 'negative' : '';
         action.setAttribute('aria-label', `${t(category)} · ${t('spendingPeriodTotal')} ${money(amount)} · ${t('spendingCategoryAverageColumn')} ${money(average)}`);
         action.append(value);
       }
