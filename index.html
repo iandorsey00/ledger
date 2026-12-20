@@ -16,12 +16,13 @@
       <label class="language-control"><span class="sr-only">Interface language</span><select id="language"><option value="en">English</option><option value="zh">中文</option><option value="bi">EN / 中文</option></select></label>
       <button id="import-button" class="secondary">Import</button>
       <button id="storage-button" class="secondary" data-copy="storage">Storage</button>
+      <button id="adviser-button" class="secondary" data-copy="adviserExport">ChatGPT export</button>
       <button id="share-button" class="primary">Share</button>
     </div>
   </header>
 
   <main id="main">
-    <section class="account-bar"><div><p class="eyebrow" id="view-label">Account view</p><select id="account-view" aria-label="Account view"><option value="total">Total deposits</option></select><button id="new-account-button" class="quiet" type="button">+ Add account</button></div><div class="account-meta"><p class="muted" id="account-description"></p><button id="clear-data-button" class="danger-link" type="button">Clear data</button></div></section>
+    <section class="account-bar"><div><p class="eyebrow" id="view-label">Account view</p><select id="account-view" aria-label="Account view"><option value="total">Total deposits</option></select><button id="new-account-button" class="quiet" type="button">+ Add account</button></div><div class="account-meta"><p class="muted" id="account-description"></p><button id="edit-card" type="button" class="quiet" data-copy="editCard" hidden>Edit card details</button><button id="clear-data-button" class="danger-link" type="button">Clear data</button></div></section>
     <section class="period-section" aria-labelledby="period-label">
       <div><p class="eyebrow" id="period-label">Reporting Period</p><p class="date-range" id="requested-range"></p></div>
       <div class="presets" role="group" aria-label="Reporting period presets">
@@ -41,11 +42,48 @@
       </div>
       <article class="chart-panel"><div class="chart-heading"><div><p class="eyebrow" id="history-label">Balance History</p><p class="muted" id="chart-caption"></p></div><button id="add-button" class="quiet">+ Add balance</button></div><svg id="chart" viewBox="0 0 1000 360" role="img" aria-labelledby="chart-title chart-desc"><title id="chart-title">Balance history</title><desc id="chart-desc">Line chart showing balance over the selected period.</desc><g id="chart-content"></g></svg></article>
     </section>
+    <section id="card-panel" class="chart-panel" aria-labelledby="card-spending-heading" hidden>
+      <div class="chart-heading">
+        <h2 id="card-spending-heading" data-copy="cardSpending">Card spending</h2>
+        <button id="card-import" class="quiet" type="button" data-copy="import">Import</button>
+      </div>
+      <dl class="spending-metrics">
+        <div><dt data-copy="netSpending">Net spending</dt><dd id="card-net">—</dd></div>
+        <div><dt data-copy="refunds">Refunds</dt><dd id="card-refunds">—</dd></div>
+        <div><dt data-copy="cardPayments">Card payments</dt><dd id="card-payments">—</dd></div>
+        <div><dt data-copy="needsReview">Needs review</dt><dd id="card-review-count">0</dd></div>
+      </dl>
+      <p class="muted" data-copy="cardTotalsHelp">Net spending includes classified purchases, fees and interest, less refunds.</p>
+      <div id="card-categories-group" hidden>
+        <h3 data-copy="spendingByCategory">Spending by category</h3>
+        <ul class="category-totals" id="card-categories"></ul>
+      </div>
+      <div class="chart-heading transaction-heading">
+        <h3 data-copy="cardTransactions">Transactions</h3>
+        <label class="review-filter"><input id="review-only" type="checkbox"><span data-copy="showReviewOnly">Needs review only</span></label>
+      </div>
+      <p id="card-error" class="form-error" role="alert"></p>
+      <p id="card-no-rows" class="muted"></p>
+      <div id="card-table" class="transaction-table" tabindex="0" aria-labelledby="card-spending-heading" hidden>
+        <table>
+          <thead><tr>
+            <th scope="col" data-copy="date">Date</th><th scope="col" data-copy="account">Account</th><th scope="col" data-copy="description">Description</th>
+            <th scope="col" class="number-cell" data-copy="amount">Amount</th><th scope="col" data-copy="transactionKind">Kind</th><th scope="col" data-copy="spendingCategory">Category</th>
+          </tr></thead>
+          <tbody id="card-rows"></tbody>
+        </table>
+      </div>
+      <div class="card-pagination" id="card-pagination" hidden>
+        <button id="card-previous" class="secondary" type="button" data-copy="previous">Previous</button>
+        <span id="card-page" aria-live="polite"></span>
+        <button id="card-next" class="secondary" type="button" data-copy="next">Next</button>
+      </div>
+    </section>
   </main>
 
   <footer><span>家计 Ledger</span><span id="footer-privacy">Nothing is uploaded. Exports are created locally.</span></footer>
 
-  <dialog id="add-dialog"><form id="add-form" method="dialog"><div class="dialog-heading"><div><h2 id="add-title">Add balance</h2><p>Record a balance observation on this device.</p></div><button type="button" class="icon-button close-dialog" aria-label="Close">×</button></div><label><span id="add-account-label">Account</span><select id="add-account" required></select></label><label>Date<input id="add-date" type="date" required></label><label>Balance<input id="add-balance" type="number" step="0.01" min="-10000000000000" max="10000000000000" required placeholder="0.00"></label><p class="form-error" id="add-error" role="alert"></p><div class="dialog-actions"><button type="button" class="secondary close-dialog">Cancel</button><button class="primary" type="submit">Add balance</button></div></form></dialog>
+  <dialog id="add-dialog"><form id="add-form" method="dialog"><div class="dialog-heading"><div><h2 id="add-title">Add balance</h2><p>Record a balance observation on this device.</p></div><button type="button" class="icon-button close-dialog" aria-label="Close">×</button></div><label><span id="add-account-label">Account</span><select id="add-account" required></select></label><label>Date<input id="add-date" type="date" required></label><label>Balance<input id="add-balance" type="number" step="0.01" min="-10000000000000" max="10000000000000" required placeholder="0.00"></label><p id="manual-card-sign" class="muted" data-copy="cardBalanceSignHelp" hidden>Use positive balances for amounts owed and negative balances for card credits.</p><p class="form-error" id="add-error" role="alert"></p><div class="dialog-actions"><button type="button" class="secondary close-dialog">Cancel</button><button class="primary" type="submit">Add balance</button></div></form></dialog>
 
   <dialog id="import-dialog" aria-labelledby="import-title">
     <form id="import-form">
@@ -58,7 +96,7 @@
       </div>
       <div id="statement-list"></div>
       <button id="import-add-account" class="quiet import-add-account" type="button" data-copy="addAccount">Add account</button>
-      <label class="check-row"><input id="confirm-statement-balances" type="checkbox"><span data-copy="confirmStatementBalances">I checked the accounts, date columns, and posted balances in USD.</span></label>
+      <label class="check-row"><input id="confirm-statement-balances" type="checkbox"><span data-copy="confirmStatementBalances">I checked the accounts, dates, and posted USD amounts.</span></label>
       <p class="form-error" id="import-error" role="alert"></p>
       <div class="dialog-actions">
         <button type="button" class="secondary close-dialog" data-copy="cancel">Cancel</button>
@@ -105,7 +143,36 @@
 
   <dialog id="share-dialog"><form method="dialog"><div class="dialog-heading"><div><h2 id="share-title">Share summary</h2><p id="share-help">Only the period, balances, change, and chart are included. No descriptions or source filenames.</p></div><button type="button" class="icon-button close-dialog" aria-label="Close">×</button></div><div class="privacy-note"><strong id="summary-only">Summary (recommended)</strong><span id="share-local">Nothing is uploaded. Exports are created locally.</span></div><label><span id="report-language-label">Report language</span><select id="report-language"><option value="en">English</option><option value="zh">中文</option><option value="bi">Bilingual / 中英双语</option></select></label><canvas id="report-preview" aria-label="Export preview"></canvas><div class="dialog-actions split"><button id="export-csv" class="secondary" type="button">Export CSV</button><button id="export-png" class="primary" type="button">Export PNG</button></div></form></dialog>
   <dialog id="clear-dialog"><form id="clear-form"><div class="dialog-heading"><div><h2 id="clear-title">Clear balance data</h2><p id="clear-help">This permanently removes balance observations stored in this browser. Account names will remain.</p></div><button type="button" class="icon-button close-dialog" aria-label="Close">×</button></div><label><span id="clear-scope-label">Data to clear</span><select id="clear-scope"></select></label><div class="warning-note" id="clear-warning">This cannot be undone. Export anything you want to keep before continuing.</div><p class="form-error" id="clear-error" role="alert"></p><div class="dialog-actions"><button type="button" class="secondary close-dialog">Cancel</button><button id="confirm-clear" class="danger" type="submit">Clear data</button></div></form></dialog>
-  <dialog id="account-dialog"><form id="account-form"><div class="dialog-heading"><div><h2 id="account-title">Add deposit account</h2><p id="account-help">Create a separate balance history for each account.</p></div><button type="button" class="icon-button close-dialog" aria-label="Close">×</button></div><label><span id="account-name-label">Account name</span><input id="account-name" type="text" maxlength="60" required autocomplete="off"></label><label><span id="account-type-label">Account type</span><select id="account-type"><option value="checking">Checking</option><option value="savings">Savings</option><option value="cd">Certificate of deposit (CD)</option><option value="other">Other deposit</option></select></label><label id="maturity-row" hidden><span id="maturity-label">Maturity date (optional)</span><input id="account-maturity" type="date"></label><p class="form-error" id="account-error" role="alert"></p><div class="dialog-actions"><button type="button" class="secondary close-dialog">Cancel</button><button id="account-save" class="primary" type="submit">Add account</button></div></form></dialog>
+  <dialog id="account-dialog"><form id="account-form">
+    <div class="dialog-heading"><div><h2 id="account-title">Add account</h2><p id="account-help">Track a deposit account or credit card.</p></div><button type="button" class="icon-button close-dialog" aria-label="Close">×</button></div>
+    <label><span id="account-name-label">Account name</span><input id="account-name" type="text" maxlength="60" required autocomplete="off"></label>
+    <label><span id="account-type-label">Account type</span><select id="account-type"><option value="checking">Checking</option><option value="savings">Savings</option><option value="cd">Certificate of deposit (CD)</option><option value="other">Other deposit</option><option value="credit">Credit card</option></select></label>
+    <label id="maturity-row" hidden><span id="maturity-label">Maturity date (optional)</span><input id="account-maturity" type="date"></label>
+    <div id="card-terms" hidden>
+      <label><span data-copy="creditLimit">Credit limit in USD (optional)</span><input id="credit-limit" type="number" min="0.01" max="10000000000000" step="0.01"></label>
+      <label><span data-copy="cardApr">APR in percent (optional)</span><input id="card-apr" type="number" min="0" max="1000" step="0.01"></label>
+      <label><span data-copy="minimumPayment">Minimum payment in USD (optional)</span><input id="minimum-payment" type="number" min="0" max="10000000000000" step="0.01"></label>
+    </div>
+    <p class="form-error" id="account-error" role="alert"></p><div class="dialog-actions"><button type="button" class="secondary close-dialog" data-copy="cancel">Cancel</button><button id="account-save" class="primary" type="submit">Add account</button></div>
+  </form></dialog>
+  <dialog id="adviser-dialog" aria-labelledby="adviser-title"><form id="adviser-form">
+    <div class="dialog-heading"><div><h2 id="adviser-title" data-copy="adviserExport">ChatGPT export</h2><p data-copy="adviserHelp">Review the exact JSON, download it, then attach it in ChatGPT. Ledger leaves out names, transaction descriptions, and account identifiers.</p></div><button type="button" class="icon-button close-dialog" aria-label="Close">×</button></div>
+    <div class="mapping">
+      <label><span data-copy="exportStart">Start date</span><input id="adviser-start" type="date" required></label>
+      <label><span data-copy="exportEnd">End date</span><input id="adviser-end" type="date" required></label>
+    </div>
+    <label class="check-row"><input id="adviser-details" type="checkbox"><span data-copy="adviserDetails">Include anonymous account details and card APRs</span></label>
+    <label class="check-row"><input id="adviser-exact" type="checkbox"><span data-copy="adviserExact">Share exact amounts instead of rounding to $10</span></label>
+    <details>
+      <summary data-copy="planningInputs">Optional planning inputs</summary>
+      <label><span data-copy="monthlyIncome">Monthly take-home income in USD</span><input id="monthly_take_home_income" type="number" min="0" max="10000000000000" step="0.01"></label>
+      <label><span data-copy="monthlyEssentials">Monthly essential expenses paid outside cards in USD</span><input id="monthly_non_card_essentials" type="number" min="0" max="10000000000000" step="0.01"></label>
+      <label><span data-copy="monthlySavingsGoal">Monthly savings goal in USD</span><input id="monthly_savings_goal" type="number" min="0" max="10000000000000" step="0.01"></label>
+    </details>
+    <label><span data-copy="adviserPreview">Exact export preview</span><textarea id="adviser-preview" rows="12" readonly spellcheck="false"></textarea></label>
+    <p class="form-error" id="adviser-error" role="alert"></p>
+    <div class="dialog-actions"><button type="button" class="secondary close-dialog" data-copy="cancel">Cancel</button><button class="primary" id="adviser-download" type="submit" data-copy="adviserDownload">Download JSON</button></div>
+  </form></dialog>
   <script type="module" src="src/app.js"></script>
 </body>
 </html>

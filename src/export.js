@@ -32,7 +32,7 @@ export function drawReport(canvas, report, mode, currency = 'USD') {
   };
   context.fillStyle = '#f4f3ef'; context.fillRect(0, 0, width, height);
   context.fillStyle = '#181817'; context.font = '700 48px Helvetica Neue, Arial, sans-serif'; context.fillText('家计 · Ledger', 72, 82);
-  const viewName = ['totalDeposits', 'availableCash', 'checking', 'savings', 'cd', 'other'].includes(report.viewKey)
+  const viewName = ['totalDeposits', 'availableCash', 'checking', 'savings', 'cd', 'other', 'credit', 'allCards'].includes(report.viewKey)
     ? label(report.viewKey, mode) : label('account', mode);
   const periodName = report.periodKey ? label(report.periodKey, mode) : report.periodLabel || '';
   context.fillStyle = '#63635f'; context.font = '24px Helvetica Neue, Arial, sans-serif'; context.fillText(`${viewName} · ${label('summaryOnly', mode)}`, 72, 124);

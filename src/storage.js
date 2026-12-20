@@ -83,8 +83,8 @@ async function legacySnapshot(defaultAccounts, demoObservations) {
     transaction.oncomplete = () => {
       const fresh = !accounts.result.length && !observations.result.length;
       resolve({
-        version: 1, accounts: accounts.result.length ? accounts.result : defaultAccounts,
-        observations: fresh ? demoObservations : observations.result, imports: [], mappings: []
+        version: 2, accounts: accounts.result.length ? accounts.result : defaultAccounts,
+        observations: fresh ? demoObservations : observations.result, imports: [], mappings: [], transactions: []
       });
     };
   });
@@ -155,8 +155,12 @@ export const saveObservations = items => updateLedger(data => {
 });
 export const clearObservations = accountId => updateLedger(data => {
   data.observations = accountId ? data.observations.filter(item => item.accountId !== accountId) : [];
+  data.transactions = accountId ? data.transactions.filter(item => item.accountId !== accountId) : [];
   data.imports = data.imports.flatMap(entry => {
     const files = accountId ? entry.files.filter(file => file.accountId !== accountId) : [];
-    return files.length ? [{ ...entry, files, changes: entry.changes.filter(change => change.after.accountId !== accountId) }] : [];
+    if (!files.length) return [];
+    const filtered = { ...entry, files, changes: entry.changes.filter(change => change.after.accountId !== accountId) };
+    if (entry.identified) filtered.identified = entry.identified.filter(row => row.accountId !== accountId);
+    return [filtered];
   });
 });

@@ -1,8 +1,8 @@
 import { maxStatementSize } from './csv.js';
-import { applyImport, previewStatement, readStatement, StatementReadError } from './imports.js';
+import { applyImport, previewImportFile, readStatement, sourceKey, StatementReadError } from './imports.js';
 import { getLedger, updateLedger } from './storage.js';
 
-export function installInbox({ t, accountName, onImport }) {
+export function installInbox({ t, accountName, onImport, selectedCard }) {
   const $ = id => document.getElementById(id);
   const dialog = $('import-dialog');
   const input = $('statement-files');
@@ -52,7 +52,7 @@ export function installInbox({ t, accountName, onImport }) {
     dialog.querySelectorAll('.close-dialog').forEach(button => { button.disabled = loading || saving; });
     if (!files.length) return;
     const ledger = getLedger();
-    const hashes = new Set(ledger.imports.flatMap(entry => entry.files.map(file => file.hash)));
+    const hashes = new Set(ledger.imports.flatMap(entry => entry.files.map(file => sourceKey(file.accountId, file.hash))));
     const storedBalances = new Map(ledger.observations.map(item => [JSON.stringify([item.accountId, item.date]), item.balance]));
     let ready = 0;
     let blocked = false;
@@ -75,11 +75,7 @@ export function installInbox({ t, accountName, onImport }) {
         status(card, t(file.error));
         return;
       }
-      if (hashes.has(file.hash)) {
-        status(card, t('duplicateFile'));
-        return;
-      }
-      hashes.add(file.hash);
+      const hashKey = sourceKey(file.accountId, file.hash);
       const set = (property, value) => {
         file[property] = value;
         file.replace = false;
@@ -89,14 +85,34 @@ export function installInbox({ t, accountName, onImport }) {
       const accounts = ledger.accounts.map(account => [account.id, accountName(account)]);
       const columns = file.parsed.headers.map(header => [header, header]);
       const placeholder = [['', t('choose')]];
-      const addField = (property, title, options) => {
-        const control = addSelect(card, t(title), [...placeholder, ...options], file[property], value => set(property, value));
+      const addField = (property, title, options, { optional = false, hidePlaceholder = false } = {}) => {
+        const first = optional ? [['', t('skipColumn')]] : placeholder;
+        const control = addSelect(card, t(title), hidePlaceholder ? options : [...first, ...options], file[property], value => set(property, value));
         control.id = `statement-${index}-${property}`;
       };
       addField('accountId', 'account', accounts);
+      if (file.accountId && hashes.has(hashKey)) {
+        status(card, t('duplicateFile'));
+        return;
+      }
+      if (file.accountId) hashes.add(hashKey);
+      const account = ledger.accounts.find(item => item.id === file.accountId);
+      const credit = account?.type === 'credit';
+      const cardTransactions = credit && file.cardMode !== 'balances';
+      if (credit) addField('cardMode', 'cardImportMode', [['transactions', t('cardTransactions')], ['balances', t('cardBalancesOnly')]], { hidePlaceholder: true });
       addField('date', 'dateColumn', columns);
-      addField('balance', 'balanceColumn', columns);
-      const preview = previewStatement(file);
+      if (cardTransactions) {
+        addField('amount', 'amountColumn', columns);
+        addField('sign', 'cardAmountSign', [['positive', t('positiveCharges')], ['negative', t('negativeCharges')]]);
+        addField('description', 'descriptionColumn', columns, { optional: true });
+        addField('category', 'categoryColumn', columns, { optional: true });
+        addField('transactionType', 'typeColumn', columns, { optional: true });
+        addField('transactionId', 'transactionIdColumn', columns, { optional: true });
+        if (!file.transactionId) status(card, t('cardDeduplicationHelp'));
+      }
+      addField('balance', credit ? 'cardBalanceColumn' : 'balanceColumn', columns, { optional: cardTransactions });
+      if (credit && file.balance) status(card, t('cardBalanceSignHelp'));
+      const preview = previewImportFile(file, account);
       if (preview.issue === 'dateFormatNeeded' || file.dateFormat) {
         addField('dateFormat', 'dateFormat', [['month', t('monthFirst')], ['day', t('dayFirst')]]);
       }
@@ -104,6 +120,15 @@ export function installInbox({ t, accountName, onImport }) {
         addField('order', 'rowOrder', [['ascending', t('oldestFirst')], ['descending', t('newestFirst')]]);
       }
       if (preview.issue) status(card, t(preview.issue));
+      if (file.duplicateRows || preview.duplicates) status(card, `${t('duplicateRowsIgnored')} · ${(file.duplicateRows ?? 0) + (preview.duplicates ?? 0)}`);
+      if (preview.transactions?.length) {
+        const dates = preview.transactions.map(row => row.date).sort();
+        status(card, `${preview.transactions.length} ${t('cardTransactions')} · ${dates[0]} — ${dates.at(-1)}`);
+        const sample = document.createElement('pre');
+        sample.textContent = preview.transactions.slice(0, 4)
+          .map(row => `${row.date}  ${(row.amount / 100).toFixed(2)}  ${t(row.kind)}`).join('\n');
+        card.append(sample);
+      }
       const rows = preview.observations ?? [];
       let conflict = false;
       if (rows.length) {
@@ -130,7 +155,7 @@ export function installInbox({ t, accountName, onImport }) {
         }).map(row => row.date).join(', '));
         checkbox(card, t('replaceDates'), file.replace, value => { file.replace = value; updateSubmit(); });
       }
-      checkbox(card, t(file.identity ? 'rememberSource' : 'rememberColumns'), file.remember, value => { file.remember = value; });
+      checkbox(card, t(file.identity ? 'rememberSource' : 'rememberColumns'), file.remember, value => { file.remember = value; updateSubmit(); });
       const canImport = () => file.accountId && !preview.issue && (!conflict || file.replace);
       if (canImport()) ready += 1;
       else blocked = true;
@@ -144,10 +169,10 @@ export function installInbox({ t, accountName, onImport }) {
     try {
       const result = applyImport(getLedger(), files, 'preview', new Date().toISOString());
       submit.disabled = !confirmation.checked || !result.imported || files.some(file => file.error);
-      $('import-error').textContent = '';
+      $('import-error').textContent = !result.imported && result.duplicates ? t('noNewImportRows') : '';
     } catch (error) {
       submit.disabled = true;
-      if (error.message === 'batchConflict') $('import-error').textContent = t('batchConflict');
+      if (['batchConflict', 'cardIdConflict'].includes(error.message)) $('import-error').textContent = t(error.message);
     }
   }
 
@@ -164,7 +189,8 @@ export function installInbox({ t, accountName, onImport }) {
         try {
           if (!/\.(csv|tsv)$/i.test(file.name)) throw new StatementReadError('statementFileType');
           if (file.size > maxStatementSize) throw new StatementReadError('statementFileSize');
-          files.push({ name: file.name, ...await readStatement(await file.arrayBuffer(), mappings) });
+          const statement = await readStatement(await file.arrayBuffer(), mappings);
+          files.push({ name: file.name, ...statement, accountId: statement.accountId || selectedCard() });
         } catch (error) {
           files.push({ name: file.name, error: error instanceof StatementReadError ? error.message : 'statementReadFailed' });
         }
@@ -210,7 +236,8 @@ export function installInbox({ t, accountName, onImport }) {
       dialog.close();
       onImport();
     } catch (error) {
-      const known = ['accountNeeded', 'mappingNeeded', 'orderNeeded', 'dateFormatNeeded', 'invalidRows', 'batchConflict', 'balanceConflict'];
+      const known = ['accountNeeded', 'mappingNeeded', 'orderNeeded', 'dateFormatNeeded', 'invalidRows', 'batchConflict', 'balanceConflict',
+        'cardMappingNeeded', 'cardSignNeeded', 'invalidCardRows', 'cardIdConflict'];
       $('import-error').textContent = t(known.includes(error.message) ? error.message : 'storageError');
     } finally {
       saving = false;

@@ -10,7 +10,7 @@ const accounts = [
   { id: 'checking', name: 'Fictional Checking', type: 'checking', currency: 'USD' },
   { id: 'savings', name: 'Fictional Savings', type: 'savings', currency: 'USD' }
 ];
-const makeState = () => ({ version: 1, accounts: structuredClone(accounts), observations: [], imports: [], mappings: [] });
+const makeState = () => ({ version: 2, accounts: structuredClone(accounts), observations: [], imports: [], mappings: [], transactions: [] });
 const importedAt = '2026-04-01T00:00:00.000Z';
 
 test('summary PNG labels an account type without including a custom account name', () => {

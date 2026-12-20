@@ -1,14 +1,21 @@
 import { analyzeDailyBalanceCsv, inferDateFormat, parseCsv } from './csv.js';
+import { indexCardTransactions, previewCardTransactions } from './cards.js';
 
 const aliases = {
   date: ['posting date', 'posted date', 'date posted', 'date', 'transaction date', 'effective date', '日期', '交易日期', '入账日期'],
   balance: ['running balance', 'closing balance', 'ending balance', 'balance', 'account balance', '余额', '账户余额'],
   identity: ['account id', 'account number', 'account no', '账号', '账户号码'],
   institution: ['institution', 'financial institution', 'bank', '银行'],
-  currency: ['currency', 'currency code', '币种']
+  currency: ['currency', 'currency code', '币种'],
+  amount: ['amount', 'transaction amount', 'posted amount', '金额', '交易金额'],
+  description: ['description', 'merchant', 'payee', 'memo', '交易描述', '商户'],
+  category: ['category', 'spending category', '类别'],
+  transactionType: ['type', 'transaction type', '交易类型'],
+  transactionId: ['transaction id', 'transaction identifier', 'reference number', '交易编号']
 };
 const normalizedHeader = value => value.normalize('NFKC').toLowerCase().trim().replace(/[_.-]+/g, ' ').replace(/\s+/g, ' ');
 const keyOf = item => JSON.stringify([item.accountId, item.date]);
+export const sourceKey = (accountId, hash) => JSON.stringify([accountId, hash]);
 
 export class StatementReadError extends Error {}
 
@@ -60,12 +67,20 @@ export async function readStatement(bytes, mappings) {
     const matches = matchingHeaders(parsed.headers, field);
     return matches.length === 1 ? matches[0] : '';
   };
+  const rows = new Map(parsed.rows.map(row => [JSON.stringify(row), row]));
   return {
-    parsed, signature, identity, hash: await digest(bytes),
+    parsed: { ...parsed, rows: [...rows.values()] }, duplicateRows: parsed.rows.length - rows.size,
+    signature, identity, hash: await digest(bytes),
     date: remembered?.date ?? only('date'),
     balance: remembered?.balance ?? only('balance'),
     accountId: identity && remembered?.identity === identity ? remembered.accountId : '',
-    order: '', dateFormat: remembered?.dateFormat ?? '', remember: false, replace: false
+    order: '', dateFormat: remembered?.dateFormat ?? '', remember: false, replace: false,
+    amount: remembered?.card?.amount ?? only('amount'),
+    description: remembered?.card?.description ?? only('description'),
+    category: remembered?.card?.category ?? only('category'),
+    transactionType: remembered?.card?.transactionType ?? only('transactionType'),
+    transactionId: remembered?.card?.transactionId ?? only('transactionId'),
+    sign: '', cardMode: 'transactions'
   };
 }
 
@@ -83,21 +98,57 @@ export function previewStatement(file) {
   }
 }
 
+export function previewImportFile(file, account) {
+  if (account?.type !== 'credit' || file.cardMode === 'balances') return previewStatement(file);
+  const card = previewCardTransactions(file);
+  if (card.issue || !file.balance) return card;
+  const balances = previewStatement(file);
+  return { ...card, ...balances };
+}
+
 export function applyImport(state, files, id, date) {
   const current = new Map(state.observations.map(item => [keyOf(item), item]));
   const claimed = new Map();
   const changes = [];
+  const identified = [];
   const sources = [];
+  const transactions = new Map((state.transactions ?? []).map(row => [row.id, row]));
+  const cardIndex = indexCardTransactions(transactions.values());
   const mappings = new Map(state.mappings.map(mapping => [JSON.stringify([mapping.signature, mapping.identity]), mapping]));
-  const hashes = new Set(state.imports.flatMap(entry => entry.files.map(file => file.hash)));
+  const hashes = new Set(state.imports.flatMap(entry => entry.files.map(file => sourceKey(file.accountId, file.hash))));
   let duplicates = 0;
   for (const file of files) {
-    if (hashes.has(file.hash)) { duplicates += 1; continue; }
-    if (!state.accounts.some(account => account.id === file.accountId)) throw new Error('accountNeeded');
-    const preview = previewStatement(file);
+    const hashKey = sourceKey(file.accountId, file.hash);
+    if (hashes.has(hashKey)) { duplicates += 1; continue; }
+    const account = state.accounts.find(account => account.id === file.accountId);
+    if (!account) throw new Error('accountNeeded');
+    const preview = previewImportFile(file, account);
     if (preview.issue) throw new Error(preview.issue);
     const { observations } = preview;
-    const source = { hash: file.hash, accountId: file.accountId, start: observations[0].date, end: observations.at(-1).date };
+    const transactionCount = transactions.size;
+    const changeCount = changes.length;
+    const identifiedCount = identified.length;
+    const dates = new Set(observations.map(row => row.date));
+    const rows = preview.transactions ?? [];
+    const ordered = [...rows.filter(row => row.sourceId), ...rows.filter(row => !row.sourceId)];
+    for (const row of ordered) {
+      dates.add(row.date);
+      const candidate = { ...row, accountId: file.accountId };
+      const { duplicate, anonymousMatch } = cardIndex.match(candidate);
+      if (duplicate) continue;
+      if (anonymousMatch) {
+        const transaction = { ...anonymousMatch, sourceId: row.sourceId };
+        transactions.set(transaction.id, transaction);
+        cardIndex.add(transaction);
+        if (transaction.importId !== id) identified.push({ id: transaction.id, accountId: transaction.accountId, sourceId: row.sourceId });
+        continue;
+      }
+      const transaction = { ...candidate, importId: id, id: `${id}:${transactions.size}` };
+      transactions.set(transaction.id, transaction);
+      cardIndex.add(transaction);
+    }
+    const sortedDates = [...dates].sort();
+    const source = { hash: file.hash, accountId: file.accountId, start: sortedDates[0], end: sortedDates.at(-1) };
     for (const row of observations) {
       const next = { ...row, accountId: file.accountId, importId: id };
       const key = keyOf(next);
@@ -109,17 +160,27 @@ export function applyImport(state, files, id, date) {
       changes.push({ before, after: next });
       current.set(key, next);
     }
-    hashes.add(file.hash);
+    hashes.add(hashKey);
+    if (transactions.size === transactionCount && changes.length === changeCount && identified.length === identifiedCount && !file.remember) {
+      duplicates += 1;
+      continue;
+    }
     sources.push(source);
     if (file.remember) {
       const { signature, identity, accountId, balance } = file;
-      mappings.set(JSON.stringify([signature, identity]), { signature, identity, accountId: identity ? accountId : null, date: file.date, balance, dateFormat: file.dateFormat });
+      const mapping = { signature, identity, accountId: identity ? accountId : null, date: file.date, balance, dateFormat: file.dateFormat };
+      if (preview.transactions) {
+        const { amount, description, category, transactionType, transactionId } = file;
+        mapping.card = { amount, description, category, transactionType, transactionId };
+      }
+      mappings.set(JSON.stringify([signature, identity]), mapping);
     }
   }
   if (sources.length) {
     state.observations = [...current.values()];
     state.mappings = [...mappings.values()];
-    state.imports.push({ id, date, files: sources, changes });
+    if (state.transactions || transactions.size) state.transactions = [...transactions.values()];
+    state.imports.push({ id, date, files: sources, changes, ...(identified.length && { identified }) });
   }
   return { imported: sources.length, duplicates };
 }
@@ -128,6 +189,7 @@ export function undoLastImport(state) {
   const entry = state.imports.at(-1);
   if (!entry) return false;
   const current = new Map(state.observations.map(item => [keyOf(item), item]));
+  if (state.transactions?.some(row => row.importId === entry.id && row.edited)) throw new Error('undoConflict');
   for (const { before, after } of entry.changes) {
     const key = keyOf(after);
     const live = current.get(key);
@@ -136,6 +198,15 @@ export function undoLastImport(state) {
     if (before) current.set(key, before);
   }
   state.observations = [...current.values()];
+  if (state.transactions) {
+    const identified = new Set(entry.identified?.map(row => row.id));
+    state.transactions = state.transactions.filter(row => row.importId !== entry.id).map(row => {
+      if (!identified.has(row.id)) return row;
+      const restored = { ...row };
+      delete restored.sourceId;
+      return restored;
+    });
+  }
   state.imports.pop();
   return true;
 }

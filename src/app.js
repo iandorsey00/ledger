@@ -4,6 +4,7 @@ import { installInbox } from './inbox.js';
 import { installStorageControls } from './storage-ui.js';
 import { clearObservations, getLedger, saveAccounts, saveObservations } from './storage.js';
 import { summaryCsv, downloadText, drawReport } from './export.js';
+import { installCardSpending, installFinancialExport } from './financial-ui.js';
 
 const checkingSynthetic = [
   { date: '2026-01-01', balance: 3200 }, { date: '2026-02-01', balance: 3450 },
@@ -21,29 +22,51 @@ const defaultAccounts=[{id:'checking',name:'Checking',type:'checking',currency:'
 const $ = selector => document.querySelector(selector);
 let observations = [];
 let accounts = [];
+let transactions = [];
 let selectedAccount = 'total';
 let selectedPeriod = '30D';
 let currentReport = null;
 let returnToImportAfterAccount = false;
+let editingCard = null;
 let locale = 'en';
 let range = { startDate: '2026-07-18', endDate: '2026-08-17' };
 
 const money = value => new Intl.NumberFormat(locale === 'zh' ? 'zh-CN' : 'en-US', { style: 'currency', currency: 'USD', maximumFractionDigits: 0 }).format(value);
+const exactMoney = value => new Intl.NumberFormat(locale === 'zh' ? 'zh-CN' : 'en-US', { style: 'currency', currency: 'USD' }).format(value);
 const dateText = date => new Intl.DateTimeFormat(locale === 'zh' ? 'zh-CN' : 'en-US', { month: 'short', day: 'numeric', year: 'numeric' }).format(new Date(`${date}T12:00:00`));
 const periodText = () => selectedPeriod==='ALL'?label('all',locale):selectedPeriod==='CUSTOM'?label('custom',locale):selectedPeriod;
 const accountObservations = accountId => normalizeObservations(observations.filter(item=>item.accountId===accountId));
 const cashAccounts = () => accounts.filter(account=>account.type==='checking'||account.type==='savings');
+const depositAccounts = () => accounts.filter(account => account.type !== 'credit');
+const cardAccounts = () => accounts.filter(account => account.type === 'credit');
 const accountName = account => account.id==='checking'||account.id==='savings' ? label(account.type,locale) : account.name;
 const accountById = id => accounts.find(account=>account.id===id);
-const aggregateView = () => selectedAccount==='total'||selectedAccount==='cash';
-const visibleObservations = () => selectedAccount==='total' ? combineDepositObservations(observations,accounts) : selectedAccount==='cash' ? combineSynchronizedAccountObservations(observations,cashAccounts().filter(account=>accountObservations(account.id).length).map(account=>account.id)) : accountObservations(selectedAccount);
-const latestDate = () => [...observations].sort((a,b)=>a.date.localeCompare(b.date)).at(-1)?.date;
-const entryAccount = () => !aggregateView() ? selectedAccount : accounts.find(account=>!accountObservations(account.id).length)?.id || accounts[0]?.id;
+const aggregateView = () => ['total', 'cash', 'cards'].includes(selectedAccount);
+const cardView = () => selectedAccount === 'cards' || accountById(selectedAccount)?.type === 'credit';
+const aggregateAccounts = () => selectedAccount === 'cards' ? cardAccounts() : selectedAccount === 'cash' ? cashAccounts() : depositAccounts();
+function visibleObservations() {
+  if (selectedAccount === 'total') return combineDepositObservations(observations, accounts);
+  if (!aggregateView()) return accountObservations(selectedAccount);
+  return combineSynchronizedAccountObservations(observations, aggregateAccounts().filter(account => accountObservations(account.id).length).map(account => account.id));
+}
+
+function reportingDates(visible = visibleObservations()) {
+  const dates = visible.map(item => item.date);
+  if (cardView()) {
+    const ids = new Set((selectedAccount === 'cards' ? cardAccounts() : [accountById(selectedAccount)]).map(account => account.id));
+    for (const row of transactions) if (ids.has(row.accountId)) dates.push(row.date);
+  }
+  dates.sort();
+  return { first: dates[0], last: dates.at(-1) };
+}
+const entryAccount = () => !aggregateView() ? selectedAccount
+  : aggregateAccounts().find(account => !accountObservations(account.id).length)?.id || aggregateAccounts()[0]?.id;
 
 function populateAccountControls(){
   const appendOption=(select,value,name)=>{const option=document.createElement('option');option.value=value;option.textContent=name;select.append(option);};
   $('#add-account').replaceChildren();$('#account-view').replaceChildren();$('#clear-scope').replaceChildren();
   appendOption($('#account-view'),'total',label('totalDeposits',locale));appendOption($('#account-view'),'cash',label('availableCash',locale));appendOption($('#clear-scope'),'all',label('allAccounts',locale));
+  if (cardAccounts().length) appendOption($('#account-view'), 'cards', label('allCards', locale));
   for (const account of accounts) {
     for (const selector of ['#add-account', '#account-view', '#clear-scope']) appendOption($(selector), account.id, accountName(account));
   }
@@ -57,7 +80,8 @@ function translate() {
   const keys = { '#privacy-label':'privacy','#period-label':'reportingPeriod','#current-label':'currentBalance','#change-label':'balanceChange','#history-label':'balanceHistory','#empty-label':'noData','#share-title':'shareTitle','#share-help':'shareHelp','#summary-only':'summaryOnly','#share-local':'dataStaysLocal','#report-language-label':'language','#footer-privacy':'dataStaysLocal','#add-title':'addBalance' };
   for (const [selector, key] of Object.entries(keys)) $(selector).childNodes[0].nodeValue = label(key, locale);
   $('#import-button').textContent = label('import', locale); $('#share-button').textContent = label('share', locale); $('#add-button').textContent = `+ ${label('addBalance', locale)}`; $('#empty-add').textContent = label('addBalance', locale); $('#export-csv').textContent = label('exportCsv', locale); $('#export-png').textContent = label('exportPng', locale);$('#clear-data-button').textContent=label('clearData',locale);$('#clear-title').textContent=label('clearTitle',locale);$('#clear-help').textContent=label('clearHelp',locale);$('#clear-scope-label').textContent=label('clearScope',locale);$('#clear-warning').textContent=label('clearWarning',locale);$('#confirm-clear').textContent=label('clearData',locale);
-  $('#view-label').textContent=label('accountView',locale);$('#add-account-label').textContent=label('account',locale);$('#new-account-button').textContent=`+ ${label('addAccount',locale)}`;$('#import-add-account').textContent=`+ ${label('addAccount',locale)}`;$('#account-title').textContent=label('accountTitle',locale);$('#account-help').textContent=label('accountHelp',locale);$('#account-name-label').textContent=label('accountName',locale);$('#account-type-label').textContent=label('accountType',locale);$('#maturity-label').textContent=label('maturityDate',locale);$('#account-save').textContent=label('addAccount',locale);populateAccountControls();
+  $('#view-label').textContent=label('accountView',locale);$('#add-account-label').textContent=label('account',locale);$('#new-account-button').textContent=`+ ${label('addAccount',locale)}`;$('#import-add-account').textContent=`+ ${label('addAccount',locale)}`;$('#account-help').textContent=label('accountHelp',locale);$('#account-name-label').textContent=label('accountName',locale);$('#account-type-label').textContent=label('accountType',locale);$('#maturity-label').textContent=label('maturityDate',locale);populateAccountControls();
+  translateAccountForm();
   for (const node of document.querySelectorAll('[data-copy]')) node.textContent = label(node.dataset.copy, locale);
   inbox.render();
 }
@@ -98,7 +122,16 @@ function drawChart(items) {
 
 function render() {
   const visible=visibleObservations();
-  currentReport = calculateReport(visible, range.startDate, range.endDate);
+  const credit = cardView();
+  const reportStart = credit && visible[0]?.date > range.startDate ? visible[0].date : range.startDate;
+  currentReport = calculateReport(visible, reportStart, range.endDate);
+  if (currentReport) currentReport.requestedStart = range.startDate;
+  renderCards(accounts, transactions, range, selectedAccount);
+  $('#edit-card').hidden = accountById(selectedAccount)?.type !== 'credit';
+  $('#current-label').textContent = label(credit ? 'currentCardBalance' : 'currentBalance', locale);
+  $('#empty-label').textContent = label(credit ? 'noCardBalance' : 'noData', locale);
+  $('#empty-state').classList.toggle('card-empty', credit);
+  $('#account-description').textContent = aggregateView() ? aggregateAccounts().map(accountName).join(' + ') : accountName(accountById(selectedAccount));
   $('#share-button').disabled = !currentReport;
   document.querySelectorAll('[data-preset]').forEach(button=>button.classList.toggle('active',button.dataset.preset===selectedPeriod));
   $('#requested-range').textContent = `${dateText(range.startDate)} — ${dateText(range.endDate)}`;
@@ -107,22 +140,29 @@ function render() {
   $('#stale-warning').hidden=true;if (!currentReport) return;
   currentReport.viewKey = selectedAccount === 'total' ? 'totalDeposits'
     : selectedAccount === 'cash' ? 'availableCash'
-      : accountById(selectedAccount).type;
+      : selectedAccount === 'cards' ? 'allCards' : accountById(selectedAccount).type;
   currentReport.periodLabel=periodText();
   currentReport.periodKey=selectedPeriod==='ALL'?'all':selectedPeriod==='CUSTOM'?'custom':null;
-  const current=visible.at(-1);$('#current-balance').textContent=money(current.balance);
+  const formatMoney = credit ? exactMoney : money;
+  const current=visible.at(-1);$('#current-balance').textContent=formatMoney(current.balance);
   const reportEnding=visible.find(item=>item.date===currentReport.ending.date);
   currentReport.staleComponents=aggregateView()&&!reportEnding.synchronized;
-  currentReport.missingComponents=selectedAccount==='total'&&accounts.some(account=>!accountObservations(account.id).length);
-  if(aggregateView()){const asOf=current.components.map(component=>`${accountName(accountById(component.accountId))} ${component.observation.date}`).join(' · ');$('#current-date').textContent=asOf;$('#account-description').textContent=(selectedAccount==='total'?accounts:cashAccounts()).map(account=>accountName(account)).join(' + ');const missing=selectedAccount==='total'?accounts.filter(account=>!accountObservations(account.id).length):[];const warnings=[];if(missing.length)warnings.push(`${label('incompleteAccounts',locale)} ${missing.map(accountName).join(', ')}`);if(!current.synchronized)warnings.push(`${label('carriedBalances',locale)} ${asOf}`);if(warnings.length){$('#stale-warning').textContent=warnings.join('  ');$('#stale-warning').hidden=false;}}else{const account=accountById(selectedAccount);$('#current-date').textContent=dateText(current.date);$('#account-description').textContent=account.maturityDate?`${accountName(account)} · ${label('matures',locale)} ${dateText(account.maturityDate)}`:accountName(account);}
-  const sign=currentReport.change>=0?'+':''; $('#balance-change').textContent=`${sign}${money(currentReport.change)}`; $('#balance-change').className=`metric-value compact ${currentReport.change>0?'positive':currentReport.change<0?'negative':''}`;
-  $('#percent-change').textContent=currentReport.percentageChange===null?'—':`${sign}${currentReport.percentageChange.toFixed(1)}%`; $('#percent-change').className=`change-percent ${currentReport.change>0?'positive':currentReport.change<0?'negative':''}`;
+  const missing = aggregateView() && selectedAccount !== 'cash' ? aggregateAccounts().filter(account => !accountObservations(account.id).length) : [];
+  currentReport.missingComponents = Boolean(missing.length);
+  if(aggregateView()){const asOf=current.components.map(component=>`${accountName(accountById(component.accountId))} ${component.observation.date}`).join(' · ');$('#current-date').textContent=asOf;const warnings=[];if(missing.length)warnings.push(`${label('incompleteAccounts',locale)} ${missing.map(accountName).join(', ')}`);if(!current.synchronized)warnings.push(`${label('carriedBalances',locale)} ${asOf}`);if(warnings.length){$('#stale-warning').textContent=warnings.join('  ');$('#stale-warning').hidden=false;}}else{const account=accountById(selectedAccount);$('#current-date').textContent=dateText(current.date);$('#account-description').textContent=account.maturityDate?`${accountName(account)} · ${label('matures',locale)} ${dateText(account.maturityDate)}`:accountName(account);}
+  const sign=currentReport.change>=0?'+':'';
+  const polarity = credit ? -currentReport.change : currentReport.change;
+  const changeClass = polarity > 0 ? 'positive' : polarity < 0 ? 'negative' : '';
+  $('#balance-change').textContent=`${sign}${formatMoney(currentReport.change)}`; $('#balance-change').className=`metric-value compact ${changeClass}`;
+  $('#percent-change').textContent=currentReport.percentageChange===null?'—':`${sign}${currentReport.percentageChange.toFixed(1)}%`; $('#percent-change').className=`change-percent ${changeClass}`;
   if(aggregateView()){const beginning=visible.find(item=>item.date===currentReport.beginning.date);const ending=visible.find(item=>item.date===currentReport.ending.date);const componentDates=item=>item.components.map(component=>`${accountName(accountById(component.accountId))} ${component.observation.date}`).join(', ');$('#actual-dates').textContent=`${label('actualDates',locale)}: ${componentDates(beginning)} → ${componentDates(ending)}`;}else{$('#actual-dates').textContent=`${label('actualDates',locale)}: ${currentReport.beginning.date} → ${currentReport.ending.date}`;} $('#chart-caption').textContent=`${currentReport.observations.length} ${label('observations',locale)} · ${dateText(currentReport.beginning.date)} — ${dateText(currentReport.ending.date)}`;
   drawChart(currentReport.observations);
 }
 
 function showStatus(key='saved') { $('#status').textContent=label(key,locale); $('#status').hidden=false; setTimeout(()=>$('#status').hidden=true,3000); }
-function openAdd() { $('#add-date').value=latestDate() || new Date().toISOString().slice(0,10); $('#add-account').value=entryAccount(); $('#add-dialog').showModal(); }
+function updateManualSign() { $('#manual-card-sign').hidden = accountById($('#add-account').value)?.type !== 'credit'; }
+function openAdd() { $('#add-date').value=reportingDates().last || new Date().toISOString().slice(0,10); $('#add-account').value=entryAccount(); updateManualSign(); $('#add-dialog').showModal(); }
+$('#add-account').addEventListener('change', updateManualSign);
 document.querySelectorAll('.close-dialog').forEach(button=>button.addEventListener('click',()=>button.closest('dialog').close()));
 $('#empty-add').addEventListener('click',openAdd); $('#add-button').addEventListener('click',openAdd);
 $('#add-form').addEventListener('submit', async event => {
@@ -143,29 +183,69 @@ $('#add-form').addEventListener('submit', async event => {
   }
 });
 $('#language').addEventListener('change',event=>{locale=event.target.value;translate();render();});
-$('#account-view').addEventListener('change',event=>{selectedAccount=event.target.value;const visible=visibleObservations();if(visible.length){range={startDate:visible[0].date,endDate:visible.at(-1).date};selectedPeriod='ALL';}render();});
-function openAccount(returnToImport=false){returnToImportAfterAccount=returnToImport;$('#account-form').reset();$('#account-type').value='cd';$('#maturity-row').hidden=false;$('#account-error').textContent='';if(returnToImport)$('#import-dialog').close();$('#account-dialog').showModal();$('#account-name').focus();}
+$('#account-view').addEventListener('change', event => {
+  selectedAccount = event.target.value;
+  $('#custom-range').hidden = true;
+  updateRange(true);
+  render();
+});
+function translateAccountForm() {
+  $('#account-title').textContent = label(editingCard ? 'editCard' : 'accountTitle', locale);
+  $('#account-save').textContent = label(editingCard ? 'saveCard' : 'addAccount', locale);
+}
+function updateAccountFields() {
+  const type = $('#account-type').value;
+  $('#maturity-row').hidden = type !== 'cd';
+  $('#card-terms').hidden = type !== 'credit';
+  for (const control of ['#credit-limit', '#card-apr', '#minimum-payment']) $(control).disabled = type !== 'credit';
+}
+function openAccount(returnToImport = false, card = null) {
+  returnToImportAfterAccount = returnToImport;
+  editingCard = card;
+  $('#account-form').reset();
+  $('#account-type').value = card?.type ?? 'cd';
+  $('#account-type').disabled = Boolean(card);
+  $('#account-name').value = card?.name ?? '';
+  $('#credit-limit').value = card?.creditLimit ?? '';
+  $('#card-apr').value = card?.apr ?? '';
+  $('#minimum-payment').value = card?.minimumPayment ?? '';
+  $('#account-error').textContent = '';
+  updateAccountFields();
+  translateAccountForm();
+  if (returnToImport) $('#import-dialog').close();
+  $('#account-dialog').showModal();
+  $('#account-name').focus();
+}
 $('#new-account-button').addEventListener('click',()=>openAccount());
 $('#import-add-account').addEventListener('click',()=>openAccount(true));
-$('#account-type').addEventListener('change',event=>{$('#maturity-row').hidden=event.target.value!=='cd';if(event.target.value!=='cd')$('#account-maturity').value='';});
+$('#edit-card').addEventListener('click', () => openAccount(false, accountById(selectedAccount)));
+$('#account-type').addEventListener('change', updateAccountFields);
 $('#account-dialog').addEventListener('close',()=>{if(returnToImportAfterAccount){returnToImportAfterAccount=false;$('#import-dialog').showModal();}});
 $('#account-form').addEventListener('submit', async event => {
   event.preventDefault();
   const name = $('#account-name').value.trim();
-  if (!name || accounts.some(account => accountName(account).toLowerCase() === name.toLowerCase())) {
+  if (!name || accounts.some(account => account.id !== editingCard?.id && accountName(account).toLowerCase() === name.toLowerCase())) {
     $('#account-error').textContent = label('accountNameError', locale);
     return;
   }
   const submit = $('#account-save');
   submit.disabled = true;
-  const account = { id: crypto.randomUUID(), name, type: $('#account-type').value, currency: 'USD' };
+  const account = { id: editingCard?.id ?? crypto.randomUUID(), name, type: $('#account-type').value, currency: 'USD' };
   if (account.type === 'cd' && $('#account-maturity').value) account.maturityDate = $('#account-maturity').value;
+  if (account.type === 'credit') {
+    if ($('#credit-limit').value) account.creditLimit = Number($('#credit-limit').value);
+    if ($('#card-apr').value) account.apr = Number($('#card-apr').value);
+    if ($('#minimum-payment').value) account.minimumPayment = Number($('#minimum-payment').value);
+  }
   try {
     await saveAccounts([account]);
     const resumeImport = returnToImportAfterAccount;
     returnToImportAfterAccount = false;
+    const createdCard = account.type === 'credit' && !editingCard && !resumeImport;
+    editingCard = null;
     $('#account-dialog').close();
     accounts = getLedger().accounts;
+    if (createdCard) { selectedAccount = account.id; updateRange(true); }
     translate();
     render();
     if (resumeImport) {
@@ -185,11 +265,10 @@ for (const button of document.querySelectorAll('[data-preset]')) {
     $('#range-error').textContent = '';
     $('#custom-range').hidden = preset !== 'CUSTOM';
     if (preset === 'CUSTOM') return;
-    const visible = visibleObservations();
-    if (!visible.length) return;
-    const endDate = visible.at(-1).date;
-    range = preset === 'ALL' ? { startDate: visible[0].date, endDate } : presetRange(preset, endDate);
-    if (range.startDate < visible[0].date) range.startDate = visible[0].date;
+    const { first, last: endDate } = reportingDates();
+    if (!endDate) return;
+    range = preset === 'ALL' ? { startDate: first, endDate } : presetRange(preset, endDate);
+    if (range.startDate < first) range.startDate = first;
     selectedPeriod = preset;
     render();
   });
@@ -210,7 +289,7 @@ function updatePreview(){if(currentReport)drawReport($('#report-preview'),curren
 $('#share-button').addEventListener('click',()=>{updatePreview();$('#share-dialog').showModal();}); $('#report-language').addEventListener('change',updatePreview);
 $('#export-csv').addEventListener('click',()=>downloadText(`ledger-summary-${currentReport.ending.date}.csv`,summaryCsv(currentReport,$('#report-language').value),'text/csv;charset=utf-8'));
 $('#export-png').addEventListener('click',()=>{$('#report-preview').toBlob(blob=>{const link=document.createElement('a');link.href=URL.createObjectURL(blob);link.download=`ledger-summary-${currentReport.ending.date}.png`;link.click();setTimeout(()=>URL.revokeObjectURL(link.href),0);},'image/png');});
-$('#clear-data-button').addEventListener('click',()=>{$('#clear-scope').value=aggregateView()?'all':selectedAccount;$('#clear-dialog').showModal();});
+$('#clear-data-button').addEventListener('click',()=>{$('#clear-scope').value=selectedAccount==='cards'?cardAccounts()[0].id:aggregateView()?'all':selectedAccount;$('#clear-dialog').showModal();});
 $('#clear-form').addEventListener('submit', async event => {
   event.preventDefault();
   const button = $('#confirm-clear');
@@ -230,25 +309,37 @@ $('#clear-form').addEventListener('submit', async event => {
   }
 });
 
-function refreshLedger(useAll = false) {
-  ({ accounts, observations } = getLedger());
-  if (!aggregateView() && !accountById(selectedAccount)) selectedAccount = 'total';
-  const visible = visibleObservations();
-  if (visible.length) {
+function updateRange(useAll) {
+  const { first, last: endDate } = reportingDates();
+  if (endDate) {
     selectedPeriod = useAll ? 'ALL' : '30D';
-    const endDate = visible.at(-1).date;
-    range = useAll ? { startDate: visible[0].date, endDate } : presetRange(selectedPeriod, endDate);
-    if (range.startDate < visible[0].date) range.startDate = visible[0].date;
+    range = useAll ? { startDate: first, endDate } : presetRange(selectedPeriod, endDate);
+    if (range.startDate < first) range.startDate = first;
   } else {
     range = presetRange('30D', new Date().toISOString().slice(0, 10));
     selectedPeriod = '30D';
   }
+}
+
+function refreshLedger(useAll = false) {
+  ({ accounts, observations, transactions } = getLedger());
+  if ((!aggregateView() && !accountById(selectedAccount)) || (selectedAccount === 'cards' && !cardAccounts().length)) selectedAccount = 'total';
+  updateRange(useAll);
+  $('#custom-range').hidden = true;
   translate();
   render();
 }
 
 const translateLabel = key => label(key, locale);
-const inbox = installInbox({ t: translateLabel, accountName, onImport: () => { refreshLedger(true); showStatus(); } });
+const inbox = installInbox({
+  t: translateLabel, accountName, selectedCard: () => accountById(selectedAccount)?.type === 'credit' ? selectedAccount : '',
+  onImport: () => { refreshLedger(true); showStatus(); }
+});
+const renderCards = installCardSpending({ t: translateLabel, accountName, money: exactMoney,
+  onChange: () => { ({ transactions } = getLedger()); render(); }
+});
+$('#card-import').addEventListener('click', () => $('#import-button').click());
+installFinancialExport(translateLabel);
 translate();
 await installStorageControls({
   t: translateLabel, defaultAccounts, demoObservations: [...checkingSynthetic, ...savingsSynthetic],

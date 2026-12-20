@@ -70,10 +70,10 @@ export function normalizeBalanceCsv(parsed, mapping) {
 
 const numericDate = /^(\d{1,2})[/-](\d{1,2})[/-](\d{4})$/;
 
-export function inferDateFormat(parsed, mapping) {
+export function inferDateFormat(parsed, mapping, valueColumn = mapping.balance) {
   const dateIndex = parsed.headers.indexOf(mapping.date);
-  const balanceIndex = parsed.headers.indexOf(mapping.balance);
-  const parts = parsed.rows.filter(row => row[balanceIndex]?.trim()).map(row => numericDate.exec(row[dateIndex])).filter(Boolean);
+  const valueIndex = parsed.headers.indexOf(valueColumn);
+  const parts = parsed.rows.filter(row => row[valueIndex]?.trim()).map(row => numericDate.exec(row[dateIndex])).filter(Boolean);
   if (!parts.length) return 'month';
   const monthFirst = parts.every(([, first]) => Number(first) <= 12);
   const dayFirst = parts.every(([, , second]) => Number(second) <= 12);
@@ -82,7 +82,7 @@ export function inferDateFormat(parsed, mapping) {
   return monthFirst ? 'month' : 'day';
 }
 
-function normalizedDate(value, format = 'month') {
+export function normalizedDate(value, format = 'month') {
   const parts = numericDate.exec(value);
   const month = format === 'day' ? 2 : 1;
   const date = parts ? `${parts[3]}-${parts[month].padStart(2, '0')}-${parts[3 - month].padStart(2, '0')}` : value;
@@ -90,7 +90,7 @@ function normalizedDate(value, format = 'month') {
   return date;
 }
 
-function parseBalance(value) {
+export function parseBalance(value) {
   let amount = value.trim();
   if (!amount) return null;
   if (amount.startsWith('(') && amount.endsWith(')')) amount = '-' + amount.slice(1, -1).trim();

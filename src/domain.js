@@ -1,5 +1,6 @@
-const cents = value => BigInt(Math.round(value * 100));
-const fromCents = value => Number(value) / 100;
+export const cents = value => BigInt(Math.round(value * 100));
+export const fromCents = value => Number(value) / 100;
+export const accountTypes = ['checking', 'savings', 'cd', 'other', 'credit'];
 export const balanceDifference = (ending, beginning) => fromCents(cents(ending) - cents(beginning));
 const combinedBalance = components => fromCents(components.reduce((sum, part) => sum + cents(part.observation.balance), 0n));
 
@@ -50,6 +51,7 @@ export function combineSynchronizedAccountObservations(observations, accountIds)
 }
 
 export function combineDepositObservations(observations, accounts) {
+  accounts = accounts.filter(account => account.type !== 'credit');
   const cashIds = accounts.filter(account => account.type === 'checking' || account.type === 'savings').map(account => account.id);
   const otherIds = accounts.filter(account => !cashIds.includes(account.id)).map(account => account.id);
   const grouped = new Map(accounts.map(account => [account.id, normalizeObservations(observations.filter(item => item.accountId === account.id))]));

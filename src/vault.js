@@ -1,4 +1,5 @@
-import { validDate } from './domain.js';
+import { accountTypes, validDate } from './domain.js';
+import { spendingCategories, validCardKind } from './cards.js';
 
 const format = 'ledger-vault';
 const version = 1;
@@ -53,17 +54,23 @@ export async function openVault(envelope, passphrase) {
 }
 
 export function validateVault(data) {
-  if (data?.version !== 1 || !['accounts', 'observations', 'imports', 'mappings'].every(key => Array.isArray(data[key]))) throw new Error('Invalid Ledger data');
+  if (![1, 2].includes(data?.version) || !['accounts', 'observations', 'imports', 'mappings'].every(key => Array.isArray(data[key]))
+    || (data.version === 2 && !Array.isArray(data.transactions))) throw new Error('Invalid Ledger data');
+  if (data.version === 1) data = { ...data, version: 2, transactions: [] };
   const ids = new Set();
-  const accountTypes = ['checking', 'savings', 'cd', 'other'];
+  const creditIds = new Set();
   const observationKeys = new Set();
   const validateObservation = item => ids.has(item?.accountId) && validDate(item.date) && Number.isFinite(item.balance)
     && Math.abs(item.balance) <= 10_000_000_000_000 && Math.round(item.balance * 100) / 100 === item.balance;
   for (const account of data.accounts) {
-    if (typeof account?.id !== 'string' || !account.id || ids.has(account.id) || ['all', 'total', 'cash'].includes(account.id)
+    if (typeof account?.id !== 'string' || !account.id || ids.has(account.id) || ['all', 'total', 'cash', 'cards'].includes(account.id)
       || typeof account.name !== 'string' || !account.name.trim() || !accountTypes.includes(account.type)
       || account.currency !== 'USD' || (account.maturityDate !== undefined && !validDate(account.maturityDate))) throw new Error('Invalid account');
     ids.add(account.id);
+    if (account.type === 'credit') creditIds.add(account.id);
+    if ((account.creditLimit !== undefined && (!Number.isFinite(account.creditLimit) || account.creditLimit <= 0 || account.creditLimit > 10_000_000_000_000))
+      || (account.minimumPayment !== undefined && (!Number.isFinite(account.minimumPayment) || account.minimumPayment < 0 || account.minimumPayment > 10_000_000_000_000))
+      || (account.apr !== undefined && (!Number.isFinite(account.apr) || account.apr < 0 || account.apr > 1000))) throw new Error('Invalid card terms');
   }
   for (const item of data.observations) {
     if (!validateObservation(item)) throw new Error('Invalid balance');
@@ -84,6 +91,32 @@ export function validateVault(data) {
   for (const mapping of data.mappings) {
     if (typeof mapping?.signature !== 'string' || typeof mapping.date !== 'string' || typeof mapping.balance !== 'string'
       || (mapping.identity !== null && (typeof mapping.identity !== 'string' || !ids.has(mapping.accountId)))) throw new Error('Invalid mapping');
+  }
+  const transactionIds = new Map();
+  const sourceIds = new Set();
+  const imports = new Map(data.imports.map((entry, index) => [entry.id, index]));
+  for (const row of data.transactions) {
+    if (!creditIds.has(row?.accountId) || typeof row.id !== 'string' || !row.id || transactionIds.has(row.id)
+      || !imports.has(row.importId) || !validDate(row.date) || !Number.isSafeInteger(row.amount) || Math.abs(row.amount) > 1_000_000_000_000_000
+      || typeof row.description !== 'string' || row.description.length > 2_000 || !validCardKind(row.kind, row.amount)
+      || !spendingCategories.includes(row.category) || (row.edited !== undefined && typeof row.edited !== 'boolean')) throw new Error('Invalid card transaction');
+    if (row.sourceId !== undefined) {
+      const key = JSON.stringify([row.accountId, row.sourceId]);
+      if (typeof row.sourceId !== 'string' || !row.sourceId || row.sourceId.length > 256 || sourceIds.has(key)) throw new Error('Invalid card reference');
+      sourceIds.add(key);
+    }
+    transactionIds.set(row.id, row);
+  }
+  const linked = new Set();
+  for (const [index, entry] of data.imports.entries()) {
+    if (entry.identified === undefined) continue;
+    if (!Array.isArray(entry.identified)) throw new Error('Invalid card import references');
+    for (const item of entry.identified) {
+      const row = transactionIds.get(item?.id);
+      if (!row || row.accountId !== item.accountId || !row.sourceId || row.sourceId !== item.sourceId
+        || imports.get(row.importId) >= index || linked.has(item.id)) throw new Error('Invalid card import reference');
+      linked.add(item.id);
+    }
   }
   return data;
 }

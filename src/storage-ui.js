@@ -57,12 +57,15 @@ export async function installStorageControls({ t, defaultAccounts, demoObservati
     }
   });
   function history() {
-    const { imports: entries, accounts } = getLedger();
+    const { imports: entries, accounts, transactions } = getLedger();
     const names = new Map(accounts.map(account => [account.id, account.name]));
+    const counts = new Map();
+    for (const row of transactions) counts.set(row.importId, (counts.get(row.importId) ?? 0) + 1);
     $('undo-import').disabled = !entries.length;
     $('import-history').replaceChildren(...entries.slice(-20).reverse().map(entry => {
       const item = document.createElement('li');
       item.textContent = `${entry.date.slice(0, 10)} · ${entry.files.length} ${t('files')} · ${entry.changes.length} ${t('observations')}`;
+      if (counts.has(entry.id)) item.append(` · ${counts.get(entry.id)} ${t('cardTransactions')}`);
       const sources = document.createElement('ul');
       for (const file of entry.files) {
         const source = document.createElement('li');
