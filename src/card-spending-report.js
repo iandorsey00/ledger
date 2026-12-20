@@ -68,7 +68,8 @@ export function spendingStacks(months) {
   const bars = months.map(month => {
     let positive = 0n;
     let negative = 0n;
-    const segments = (month.categories ?? []).map(item => {
+    const categories = [...(month.categories ?? [])].sort((a, b) => Math.abs(b.amount) - Math.abs(a.amount));
+    const segments = categories.map(item => {
       const amount = cents(item.amount);
       const from = amount > 0n ? positive : negative;
       const to = from + amount;

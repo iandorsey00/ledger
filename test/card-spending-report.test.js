@@ -70,10 +70,12 @@ test('empty and refund-only periods distinguish missing data from real zero amou
   assert.equal(spendingStacks(refunds.months).zero, 0);
 });
 
-test('diverging stacks scale to category totals and grow taller for dense months', () => {
+test('diverging stacks start with the largest shares and grow taller for dense months', () => {
   const report = cardSpendingReport([
-    row('2026-01-10', 'one', 'purchase', 10000),
-    row('2026-01-11', 'two', 'refund', -10000, 'shopping'),
+    row('2026-01-10', 'one', 'purchase', 4000),
+    row('2026-01-10', 'one', 'purchase', 6000, 'health'),
+    row('2026-01-11', 'two', 'refund', -2500, 'dining'),
+    row('2026-01-11', 'two', 'refund', -7500, 'shopping'),
     ...['dining', 'health', 'travel', 'groceries', 'utilities', 'shopping'].map(category => row('2026-02-09', 'one', 'purchase', 1000, category))
   ], period);
   const layout = spendingStacks(report.months);
@@ -81,11 +83,14 @@ test('diverging stacks scale to category totals and grow taller for dense months
   assert.equal(january.net, 0);
   assert.equal(layout.zero, 0.5);
   assert.deepEqual(january.segments, [
-    { key: 'groceries', amount: 100, from: 0.5, to: 0 },
-    { key: 'shopping', amount: -100, from: 0.5, to: 1 }
+    { key: 'shopping', amount: -75, from: 0.5, to: 0.875 },
+    { key: 'health', amount: 60, from: 0.5, to: 0.2 },
+    { key: 'groceries', amount: 40, from: 0.2, to: 0 },
+    { key: 'dining', amount: -25, from: 0.875, to: 1 }
   ]);
   const february = layout.bars.find(month => month.start === '2026-02');
   assert.equal(february.segments.length, 6);
+  assert.deepEqual(february.segments.map(segment => segment.key), february.categories.map(category => category.key));
   assert.ok(layout.height > spendingStacks([january]).height);
 });
 
