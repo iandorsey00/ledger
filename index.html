@@ -15,6 +15,7 @@
     <div class="header-actions">
       <label class="language-control"><span class="sr-only">Interface language</span><select id="language"><option value="en">English</option><option value="zh">中文</option><option value="bi">EN / 中文</option></select></label>
       <button id="import-button" class="secondary">Import</button>
+      <button id="storage-button" class="secondary" data-copy="storage">Storage</button>
       <button id="share-button" class="primary">Share</button>
     </div>
   </header>
@@ -26,7 +27,7 @@
       <div class="presets" role="group" aria-label="Reporting period presets">
         <button data-preset="7D">7D</button><button data-preset="30D" class="active">30D</button><button data-preset="90D">90D</button><button data-preset="YTD">YTD</button><button data-preset="1Y">1Y</button><button data-preset="ALL">All</button><button data-preset="CUSTOM">Custom</button>
       </div>
-      <div class="custom-range" id="custom-range" hidden><label>Start <input id="start-date" type="date"></label><label>End <input id="end-date" type="date"></label><button id="apply-range" class="secondary">Apply</button></div>
+      <div class="custom-range" id="custom-range" hidden><label>Start <input id="start-date" type="date"></label><label>End <input id="end-date" type="date"></label><button id="apply-range" class="secondary">Apply</button><p id="range-error" class="form-error" role="alert"></p></div>
     </section>
 
     <p class="status" id="status" role="status" hidden></p>
@@ -44,12 +45,66 @@
 
   <footer><span>家计 Ledger</span><span id="footer-privacy">Nothing is uploaded. Exports are created locally.</span></footer>
 
-  <dialog id="add-dialog"><form id="add-form" method="dialog"><div class="dialog-heading"><div><h2 id="add-title">Add balance</h2><p>Record a balance observation on this device.</p></div><button type="button" class="icon-button close-dialog" aria-label="Close">×</button></div><label><span id="add-account-label">Account</span><select id="add-account" required></select></label><label>Date<input id="add-date" type="date" required></label><label>Balance<input id="add-balance" type="number" step="0.01" required placeholder="0.00"></label><div class="dialog-actions"><button type="button" class="secondary close-dialog">Cancel</button><button class="primary" type="submit">Add balance</button></div></form></dialog>
+  <dialog id="add-dialog"><form id="add-form" method="dialog"><div class="dialog-heading"><div><h2 id="add-title">Add balance</h2><p>Record a balance observation on this device.</p></div><button type="button" class="icon-button close-dialog" aria-label="Close">×</button></div><label><span id="add-account-label">Account</span><select id="add-account" required></select></label><label>Date<input id="add-date" type="date" required></label><label>Balance<input id="add-balance" type="number" step="0.01" min="-10000000000000" max="10000000000000" required placeholder="0.00"></label><p class="form-error" id="add-error" role="alert"></p><div class="dialog-actions"><button type="button" class="secondary close-dialog">Cancel</button><button class="primary" type="submit">Add balance</button></div></form></dialog>
 
-  <dialog id="import-dialog"><form id="import-form"><div class="dialog-heading"><div><h2 id="import-title">Import balance CSV</h2><p id="import-help">Choose columns for a CSV containing historical balances. The file stays on this device.</p></div><button type="button" class="icon-button close-dialog" aria-label="Close">×</button></div><fieldset class="import-destination"><legend id="import-account-label">Import into account</legend><input id="import-account" name="import-account" type="hidden" value="checking"><div id="import-account-options" class="account-options"></div><button id="import-add-account" class="quiet import-add-account" type="button">+ Add account</button><p id="import-account-help">Every balance in this file will be assigned to this account.</p><div id="import-ready" class="import-ready" role="status" hidden></div></fieldset><label id="csv-file-label">CSV file<input id="csv-file" type="file" accept=".csv,text/csv" required></label><div id="mapping" class="mapping" hidden><label><span id="date-column-label">Date column</span><select id="date-column"></select></label><label><span id="balance-column-label">Balance column</span><select id="balance-column"></select></label><div class="preview"><span class="eyebrow" id="preview-label">Preview</span><pre id="csv-preview"></pre></div></div><p class="form-error" id="import-error" role="alert"></p><div class="dialog-actions"><button type="button" class="secondary close-dialog">Cancel</button><button id="import-submit" class="primary" type="submit" disabled>Import balances</button></div></form></dialog>
+  <dialog id="import-dialog" aria-labelledby="import-title">
+    <form id="import-form">
+      <div class="dialog-heading">
+        <div><h2 id="import-title" data-copy="inbox">Import inbox</h2><p data-copy="inboxHelp">Drop CSV or TSV statements, or choose files to review them together.</p></div>
+        <button type="button" class="icon-button close-dialog" aria-label="Close">×</button>
+      </div>
+      <div id="drop-zone" class="drop-zone">
+        <label><span data-copy="statementFiles">Statement files</span><input id="statement-files" type="file" accept=".csv,.tsv,text/csv,text/tab-separated-values" multiple></label>
+      </div>
+      <div id="statement-list"></div>
+      <button id="import-add-account" class="quiet import-add-account" type="button" data-copy="addAccount">Add account</button>
+      <label class="check-row"><input id="confirm-statement-balances" type="checkbox"><span data-copy="confirmStatementBalances">I checked the accounts, date columns, and posted balances in USD.</span></label>
+      <p class="form-error" id="import-error" role="alert"></p>
+      <div class="dialog-actions">
+        <button type="button" class="secondary close-dialog" data-copy="cancel">Cancel</button>
+        <button id="import-submit" class="primary" type="submit" data-copy="importFiles" disabled>Import files</button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog id="unlock-dialog" aria-labelledby="unlock-title">
+    <form id="unlock-form">
+      <div class="dialog-heading"><div><h2 id="unlock-title"></h2><p id="unlock-help"></p></div></div>
+      <label><span data-copy="passphrase">Passphrase</span><input id="vault-passphrase" type="password" maxlength="1024" required></label>
+      <label id="confirm-passphrase-row"><span data-copy="confirmPassphrase">Confirm passphrase</span><input id="confirm-passphrase" type="password" maxlength="1024" autocomplete="new-password"></label>
+      <label class="check-row" id="demo-row"><input id="load-demo" type="checkbox"><span data-copy="loadDemo">Load fictional sample balances on a fresh install</span></label>
+      <p id="unlock-error" class="form-error" role="alert"></p>
+      <div class="dialog-actions"><button id="unlock-submit" class="primary" type="submit"></button></div>
+    </form>
+  </dialog>
+
+  <dialog id="storage-dialog" aria-labelledby="storage-title">
+    <form id="restore-form">
+      <div class="dialog-heading">
+        <div><h2 id="storage-title" data-copy="storage">Storage</h2><p data-copy="storageHelp">Save an encrypted backup somewhere outside this project. Keep its passphrase separately.</p></div>
+        <button type="button" class="icon-button close-dialog" aria-label="Close">×</button>
+      </div>
+      <div class="dialog-actions split">
+        <button id="backup-button" class="secondary" type="button" data-copy="backup">Download backup</button>
+        <button id="lock-button" class="secondary" type="button" data-copy="lock">Lock Ledger</button>
+      </div>
+      <details>
+        <summary data-copy="restore">Restore backup</summary>
+        <p data-copy="restoreHelp">Restoring replaces the current ledger and uses the backup’s passphrase. Download your current backup first.</p>
+        <label><span data-copy="backupFile">Backup file</span><input id="backup-file" type="file" accept=".ledger-backup"></label>
+        <label><span data-copy="passphrase">Passphrase</span><input id="backup-passphrase" type="password" maxlength="1024" autocomplete="off"></label>
+        <label class="check-row"><input id="confirm-restore" type="checkbox"><span data-copy="confirmRestore">Replace the current ledger with this backup</span></label>
+        <button id="restore-submit" class="danger" type="submit" data-copy="restore">Restore backup</button>
+      </details>
+      <p id="storage-error" class="form-error" role="alert"></p>
+      <h3 data-copy="importHistory">Import history</h3>
+      <ol id="import-history"></ol>
+      <button id="undo-import" class="secondary" type="button" data-copy="undoImport">Undo latest import</button>
+    </form>
+  </dialog>
 
   <dialog id="share-dialog"><form method="dialog"><div class="dialog-heading"><div><h2 id="share-title">Share summary</h2><p id="share-help">Only the period, balances, change, and chart are included. No descriptions or source filenames.</p></div><button type="button" class="icon-button close-dialog" aria-label="Close">×</button></div><div class="privacy-note"><strong id="summary-only">Summary (recommended)</strong><span id="share-local">Nothing is uploaded. Exports are created locally.</span></div><label><span id="report-language-label">Report language</span><select id="report-language"><option value="en">English</option><option value="zh">中文</option><option value="bi">Bilingual / 中英双语</option></select></label><canvas id="report-preview" aria-label="Export preview"></canvas><div class="dialog-actions split"><button id="export-csv" class="secondary" type="button">Export CSV</button><button id="export-png" class="primary" type="button">Export PNG</button></div></form></dialog>
-  <dialog id="clear-dialog"><form id="clear-form"><div class="dialog-heading"><div><h2 id="clear-title">Clear balance data</h2><p id="clear-help">This permanently removes balance observations stored in this browser. Account names will remain.</p></div><button type="button" class="icon-button close-dialog" aria-label="Close">×</button></div><label><span id="clear-scope-label">Data to clear</span><select id="clear-scope"></select></label><div class="warning-note" id="clear-warning">This cannot be undone. Export anything you want to keep before continuing.</div><div class="dialog-actions"><button type="button" class="secondary close-dialog">Cancel</button><button id="confirm-clear" class="danger" type="submit">Clear data</button></div></form></dialog>
+  <dialog id="clear-dialog"><form id="clear-form"><div class="dialog-heading"><div><h2 id="clear-title">Clear balance data</h2><p id="clear-help">This permanently removes balance observations stored in this browser. Account names will remain.</p></div><button type="button" class="icon-button close-dialog" aria-label="Close">×</button></div><label><span id="clear-scope-label">Data to clear</span><select id="clear-scope"></select></label><div class="warning-note" id="clear-warning">This cannot be undone. Export anything you want to keep before continuing.</div><p class="form-error" id="clear-error" role="alert"></p><div class="dialog-actions"><button type="button" class="secondary close-dialog">Cancel</button><button id="confirm-clear" class="danger" type="submit">Clear data</button></div></form></dialog>
   <dialog id="account-dialog"><form id="account-form"><div class="dialog-heading"><div><h2 id="account-title">Add deposit account</h2><p id="account-help">Create a separate balance history for each account.</p></div><button type="button" class="icon-button close-dialog" aria-label="Close">×</button></div><label><span id="account-name-label">Account name</span><input id="account-name" type="text" maxlength="60" required autocomplete="off"></label><label><span id="account-type-label">Account type</span><select id="account-type"><option value="checking">Checking</option><option value="savings">Savings</option><option value="cd">Certificate of deposit (CD)</option><option value="other">Other deposit</option></select></label><label id="maturity-row" hidden><span id="maturity-label">Maturity date (optional)</span><input id="account-maturity" type="date"></label><p class="form-error" id="account-error" role="alert"></p><div class="dialog-actions"><button type="button" class="secondary close-dialog">Cancel</button><button id="account-save" class="primary" type="submit">Add account</button></div></form></dialog>
   <script type="module" src="src/app.js"></script>
 </body>

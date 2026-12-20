@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.4.0
+
+- Add a document-first CSV/TSV inbox with batch review, remembered columns, overlap checks, provenance, deduplication, and undo.
+- Encrypt local data with a passphrase, migrate existing IndexedDB balances, and add portable encrypted backup and restore.
+- Calculate deposit totals and balance changes in integer cents and restrict the local server and package to intended project files.
+- Use generic account types in shared PNGs so custom account names stay private.
+
 ## 0.3.0 — 2026-09-15
 
 - Make Total deposits the default dashboard view, with Available cash as a separate Checking-and-Savings view.
