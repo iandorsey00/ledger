@@ -13,7 +13,7 @@ const accounts = [
 const makeState = () => ({ version: 2, accounts: structuredClone(accounts), observations: [], imports: [], mappings: [], transactions: [] });
 const importedAt = '2026-04-01T00:00:00.000Z';
 
-test('summary PNG includes the report date, selected period, and generic account type', () => {
+test('summary PNG includes the generation timestamp, selected period, and generic account type', () => {
   const printed = [];
   const context = new Proxy({
     fillText: value => printed.push(value),
@@ -22,10 +22,10 @@ test('summary PNG includes the report date, selected period, and generic account
   const observation = { date: '2026-01-01', balance: 50 };
   drawReport({ getContext: () => context }, {
     viewKey: 'cd', viewName: 'Fictional private nickname',
-    reportDate: '2026-02-12', requestedStart: '2026-01-01', requestedEnd: '2026-01-31', periodKey: 'custom',
+    generatedAt: '2026-02-12 08:34 UTC', requestedStart: '2026-01-01', requestedEnd: '2026-01-31', periodKey: 'custom',
     beginning: observation, ending: observation, change: 0, percentageChange: 0, observations: [observation]
   }, 'bi');
-  assert.ok(printed.includes('Report date / 报告日期 · 2026-02-12'));
+  assert.ok(printed.includes('Generated / 生成时间 · 2026-02-12 08:34 UTC'));
   assert.match(printed.find(line => line.startsWith('Reporting Period')), /2026-01-01 – 2026-01-31/);
   assert.match(printed.join('\n'), /Certificate of deposit/);
   assert.doesNotMatch(printed.join('\n'), /private nickname/);

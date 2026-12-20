@@ -13,17 +13,18 @@ export function installShare({ t, getReports }) {
   const error = $('share-error');
   let reports;
 
+  function drawPreview() {
+    const generatedAt = `${new Date().toISOString().slice(0, 16).replace('T', ' ')} UTC`;
+    if (type.value === 'spending') drawSpendingShare(preview, { ...reports.spending, generatedAt }, language.value);
+    else drawReport(preview, { ...reports.balance, generatedAt }, language.value);
+  }
+
   function updatePreview() {
     const spending = type.value === 'spending';
     $('share-help').textContent = t(spending ? 'shareSpendingHelp' : 'shareHelp');
     csv.hidden = spending;
     error.textContent = '';
-    const today = new Date();
-    const month = String(today.getMonth() + 1).padStart(2, '0');
-    const day = String(today.getDate()).padStart(2, '0');
-    const reportDate = `${today.getFullYear()}-${month}-${day}`;
-    if (spending) drawSpendingShare(preview, { ...reports.spending, reportDate }, language.value);
-    else drawReport(preview, { ...reports.balance, reportDate }, language.value);
+    drawPreview();
     preview.parentElement.scrollTop = 0;
   }
 
@@ -51,6 +52,7 @@ export function installShare({ t, getReports }) {
     error.textContent = '';
     png.disabled = true;
     try {
+      drawPreview();
       await downloadPng(preview, filename);
     } catch {
       error.textContent = t('sharePngError');

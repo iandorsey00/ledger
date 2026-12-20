@@ -50,9 +50,9 @@ export function drawReport(canvas, report, mode, currency = 'USD') {
     ? label(report.viewKey, mode) : label('account', mode);
   const periodName = report.periodKey ? label(report.periodKey, mode) : report.periodLabel || '';
   context.fillStyle = '#63635f'; context.font = '24px Helvetica Neue, Arial, sans-serif'; context.fillText(`${viewName} · ${label('summaryOnly', mode)}`, 72, 124);
-  if (report.reportDate) {
+  if (report.generatedAt) {
     context.font = '21px Helvetica Neue, Arial, sans-serif';
-    context.fillText(`${label('shareReportDate', mode)} · ${report.reportDate}`, 72, 156);
+    context.fillText(`${label('shareGeneratedAt', mode)} · ${report.generatedAt}`, 72, 156);
   }
   context.fillStyle = '#63635f'; context.font = '22px Helvetica Neue, Arial, sans-serif'; context.fillText(label('currentBalance', mode), 72, 205);
   context.fillStyle = '#181817'; context.font = '700 62px Helvetica Neue, Arial, sans-serif'; context.fillText(money(report.ending.balance), 72, 274);

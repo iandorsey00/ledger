@@ -29,7 +29,7 @@ Open `http://127.0.0.1:4173`. Run tests with `npm test`.
 
 **All credit cards** combines the selected-period activity across your cards. The pies show charges before refunds by category and card, and the monthly bars stack net spending by category. A category appears below zero for a month when its refunds exceed its charges. The chart grows taller for months with more segments. Select a month to see exact category amounts. The average divides net spending by the number of months containing recorded spending or refunds, using the actual entries in partial months. A gap indicates no recorded spending or refunds. Ranges longer than 30 days add average monthly amounts by category, all using the same month count.
 
-Open **Share** for the selected period. If both reports are available, choose **Spending** or **Balances**. Select English, Chinese, or bilingual, then choose **Export PNG**. Spending PNGs include the charts and averages with generic account labels. The balance report also offers CSV export.
+Open **Share** for the selected period. If both reports are available, choose **Spending** or **Balances**. Select English, Chinese, or bilingual, then choose **Export PNG**. PNGs show the reporting period and the date and time of export in UTC. Spending PNGs include the charts and averages with generic account labels. The balance report also offers CSV export.
 
 Ledger's [interface guidelines](https://github.com/iandorsey00/guidelines/blob/main/docs/interface-guidelines.md#color-and-accent-usage) define semantic color roles. The Ledger spending palette lives in the `--spending-*` tokens in `src/styles.css`. The charts and PNG resolve colors from those same tokens. Blue remains the interface accent.
 
