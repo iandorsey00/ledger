@@ -45,7 +45,10 @@
     <section id="card-panel" class="chart-panel" aria-labelledby="card-spending-heading" hidden>
       <div class="chart-heading">
         <h2 id="card-spending-heading" data-copy="cardSpending">Card spending</h2>
-        <button id="card-import" class="quiet" type="button" data-copy="import">Import</button>
+        <div class="card-review-controls">
+          <button id="open-category-groups" class="quiet" type="button" data-copy="categorizeGroups">Categorize groups</button>
+          <button id="card-import" class="quiet" type="button" data-copy="import">Import</button>
+        </div>
       </div>
       <dl class="spending-metrics">
         <div><dt data-copy="netSpending">Net spending</dt><dd id="card-net">—</dd></div>
@@ -65,6 +68,7 @@
           <label class="review-filter"><input id="review-only" type="checkbox"><span data-copy="showReviewOnly">Needs review only</span></label>
           <label class="review-filter"><input id="uncategorized-only" type="checkbox"><span data-copy="showUncategorizedOnly">Uncategorized only</span></label>
           <button id="recheck-card-categories" class="secondary" type="button" data-copy="recheckCardCategories">Recheck categories</button>
+          <button id="recover-card-categories" class="secondary" type="button" data-copy="recoverCardCategories">Recover CSV categories</button>
         </div>
       </div>
       <p class="muted" id="card-recheck-status" role="status"></p>
@@ -89,6 +93,29 @@
 
   <footer><span>家计 Ledger</span><span id="footer-privacy">Nothing is uploaded. Exports are created locally.</span></footer>
 
+  <dialog id="category-groups-dialog" aria-labelledby="category-groups-title">
+    <div class="category-groups-content">
+      <div class="dialog-heading">
+        <div><h2 id="category-groups-title" data-copy="categorizeGroups">Categorize groups</h2><p data-copy="categoryGroupHelp">Assign one category to matching uncategorized purchases and refunds on the same card in this reporting period.</p></div>
+        <button id="close-category-groups" class="icon-button" type="button" aria-label="Close">×</button>
+      </div>
+      <label><span data-copy="categoryGroupBy">Group by</span><select id="category-group-field">
+        <option value="merchant" data-copy="groupByMerchant">Merchant description</option>
+        <option value="sourceCategory" data-copy="groupByIssuerCategory">Issuer category</option>
+      </select></label>
+      <label class="check-row"><input id="remember-category-groups" type="checkbox"><span data-copy="rememberCategoryGroup">Use this category on future matching imports for this card</span></label>
+      <p class="muted" id="category-groups-status" tabindex="-1" role="status"></p>
+      <p class="form-error" id="category-groups-error" role="alert"></p>
+      <ul class="category-groups-list" id="category-groups-list"></ul>
+      <p class="muted" id="category-groups-empty" data-copy="categoryGroupsEmpty">No unedited, uncategorized purchases or refunds match this grouping in the selected period.</p>
+      <button id="category-groups-more" class="secondary" type="button" data-copy="moreCategoryGroups" hidden>Show more groups</button>
+      <details id="remembered-category-rules" hidden>
+        <summary data-copy="rememberedCategoryGroups">Remembered categories</summary>
+        <ul class="category-groups-list" id="category-rules-list"></ul>
+      </details>
+    </div>
+  </dialog>
+
   <dialog id="add-dialog"><form id="add-form" method="dialog"><div class="dialog-heading"><div><h2 id="add-title">Add balance</h2><p>Record a balance observation on this device.</p></div><button type="button" class="icon-button close-dialog" aria-label="Close">×</button></div><label><span id="add-account-label">Account</span><select id="add-account" required></select></label><label>Date<input id="add-date" type="date" required></label><label>Balance<input id="add-balance" type="number" step="0.01" min="-10000000000000" max="10000000000000" required placeholder="0.00"></label><p id="manual-card-sign" class="muted" data-copy="cardBalanceSignHelp" hidden>Use positive balances for amounts owed and negative balances for card credits.</p><p class="form-error" id="add-error" role="alert"></p><div class="dialog-actions"><button type="button" class="secondary close-dialog">Cancel</button><button class="primary" type="submit">Add balance</button></div></form></dialog>
 
   <dialog id="import-dialog" aria-labelledby="import-title">
@@ -97,6 +124,7 @@
         <div><h2 id="import-title" data-copy="inbox">Import inbox</h2><p data-copy="inboxHelp">Drop CSV or TSV statements, or choose files to review them together.</p></div>
         <button type="button" class="icon-button close-dialog" aria-label="Close">×</button>
       </div>
+      <p class="privacy-note" id="category-recovery-help" data-copy="categoryRecoveryHelp" hidden>Choose the original card CSV. Ledger uses existing transactions to suggest the original date column and charge sign when it finds a clear match. This only updates matching transactions.</p>
       <div id="drop-zone" class="drop-zone">
         <label><span data-copy="statementFiles">Statement files</span><input id="statement-files" type="file" accept=".csv,.tsv,text/csv,text/tab-separated-values" multiple></label>
       </div>

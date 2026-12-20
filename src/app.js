@@ -348,6 +348,7 @@ const renderCards = installCardSpending({ t: translateLabel, accountName, money:
   onChange: () => { ({ transactions } = getLedger()); render(); }
 });
 $('#card-import').addEventListener('click', () => $('#import-button').click());
+$('#recover-card-categories').addEventListener('click', inbox.openCategoryRecovery);
 installFinancialExport(translateLabel);
 translate();
 await installStorageControls({

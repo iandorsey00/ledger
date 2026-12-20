@@ -1,6 +1,8 @@
 import { financialSnapshot } from './adviser.js';
 import { spendingCategories, summarizeCardSpending, transactionKinds, validCardKind } from './cards.js';
 import { isSpending, recheckCardTransaction } from './card-categories.js';
+import { buildCategoryLookup } from './card-category-groups.js';
+import { installCategoryGroups } from './card-category-ui.js';
 import { validDate } from './domain.js';
 import { downloadText } from './export.js';
 import { getLedger, updateLedger } from './storage.js';
@@ -57,8 +59,11 @@ export function installCardSpending({ t, accountName, money, onChange }) {
   let rows = [];
   let names = new Map();
   let periodKey;
+  let selectedRange;
   let page = 0;
   let saving = false;
+  const showCategoryGroups = installCategoryGroups({ t, money, onChange });
+  $('open-category-groups').addEventListener('click', () => showCategoryGroups(names, selectedRange));
 
   function renderRows(focusId) {
     const reviewOnly = $('review-only').checked;
@@ -147,9 +152,10 @@ export function installCardSpending({ t, accountName, money, onChange }) {
     renderRows();
     try {
       await updateLedger(state => {
+        const rememberedCategory = buildCategoryLookup(state.categoryRules);
         state.transactions = state.transactions.map(row => {
           if (!ids.has(row.id)) return row;
-          const next = recheckCardTransaction(row);
+          const next = recheckCardTransaction(row, {}, rememberedCategory);
           if (next !== row) changed += 1;
           return next;
         });
@@ -169,6 +175,7 @@ export function installCardSpending({ t, accountName, money, onChange }) {
     const cards = accounts.filter(account => account.type === 'credit' && (selection === 'cards' || account.id === selection));
     $('card-panel').hidden = !cards.length;
     if (!cards.length) return;
+    selectedRange = range;
     names = new Map(cards.map(account => [account.id, accountName(account)]));
     rows = transactions.filter(row => names.has(row.accountId) && row.date >= range.startDate && row.date <= range.endDate)
       .sort((a, b) => b.date.localeCompare(a.date));

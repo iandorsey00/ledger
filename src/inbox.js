@@ -1,6 +1,7 @@
 import { maxStatementSize } from './csv.js';
-import { cardColumnFields } from './cards.js';
-import { applyImport, previewImportFile, readStatement, sourceKey, StatementReadError } from './imports.js';
+import { cardColumnFields, indexCardTransactions } from './cards.js';
+import { buildCategoryLookup } from './card-category-groups.js';
+import { applyImport, matchedCardRows, previewImportFile, readStatement, sourceKey, StatementReadError, suggestCategoryRecovery } from './imports.js';
 import { getLedger, updateLedger } from './storage.js';
 
 export function installInbox({ t, accountName, onImport, selectedCard }) {
@@ -13,6 +14,7 @@ export function installInbox({ t, accountName, onImport, selectedCard }) {
   let files = [];
   let loading = false;
   let saving = false;
+  let categoryRecovery = false;
 
   function addSelect(card, title, options, value, onChange) {
     const label = document.createElement('label');
@@ -52,13 +54,15 @@ export function installInbox({ t, accountName, onImport, selectedCard }) {
   function render(focusId) {
     const list = $('statement-list');
     list.replaceChildren();
-    submit.textContent = t(files.length && files.every(file => file.refreshCategories) ? 'submitCategoryRefresh' : 'importFiles');
+    submit.textContent = t(categoryRecovery || (files.length && files.every(file => file.refreshCategories)) ? 'submitCategoryRefresh' : 'importFiles');
     submit.disabled = true;
     input.disabled = loading || saving;
     $('import-add-account').disabled = loading || saving;
     dialog.querySelectorAll('.close-dialog').forEach(button => { button.disabled = loading || saving; });
     if (!files.length) return;
     const ledger = getLedger();
+    const rememberedCategory = buildCategoryLookup(ledger.categoryRules);
+    const cardIndex = indexCardTransactions(ledger.transactions);
     const hashes = new Set(ledger.imports.flatMap(entry => entry.files.map(file => sourceKey(file.accountId, file.hash))));
     const storedBalances = new Map(ledger.observations.map(item => [JSON.stringify([item.accountId, item.date]), item.balance]));
     let ready = 0;
@@ -85,12 +89,16 @@ export function installInbox({ t, accountName, onImport, selectedCard }) {
       const hashKey = sourceKey(file.accountId, file.hash);
       const set = (property, value) => {
         file[property] = value;
-        if (property === 'accountId' || property === 'cardMode') file.refreshCategories = false;
+        if (property === 'accountId' || property === 'cardMode') file.refreshCategories = categoryRecovery;
+        if (file.refreshCategories && (property === 'accountId' || property === 'refreshCategories')) {
+          Object.assign(file, suggestCategoryRecovery(file, ledger.transactions));
+        }
         file.replace = false;
         confirmation.checked = false;
         render(`statement-${index}-${property}`);
       };
-      const accounts = ledger.accounts.map(account => [account.id, accountName(account)]);
+      const accounts = ledger.accounts.filter(account => !categoryRecovery || account.type === 'credit')
+        .map(account => [account.id, accountName(account)]);
       const columns = file.parsed.headers.map(header => [header, header]);
       const placeholder = [['', t('choose')]];
       const addField = (property, title, options, { optional = false, hidePlaceholder = false } = {}) => {
@@ -102,7 +110,7 @@ export function installInbox({ t, accountName, onImport, selectedCard }) {
       const account = ledger.accounts.find(item => item.id === file.accountId);
       const credit = account?.type === 'credit';
       const cardTransactions = credit && file.cardMode !== 'balances';
-      if (cardTransactions) {
+      if (cardTransactions && !categoryRecovery) {
         const refresh = checkbox(card, t('refreshCategoriesFromFile'), file.refreshCategories, value => set('refreshCategories', value));
         refresh.id = `statement-${index}-refreshCategories`;
       }
@@ -115,7 +123,7 @@ export function installInbox({ t, accountName, onImport, selectedCard }) {
         const assigned = new Set(cardColumnFields.filter(field => field !== property && (!file.refreshCategories || field !== 'balance')).map(field => file[field]));
         return columns.map(([key, display]) => [key, display, key !== file[property] && assigned.has(key)]);
       };
-      if (credit) addField('cardMode', 'cardImportMode', [['transactions', t('cardTransactions')], ['balances', t('cardBalancesOnly')]], { hidePlaceholder: true });
+      if (credit && !categoryRecovery) addField('cardMode', 'cardImportMode', [['transactions', t('cardTransactions')], ['balances', t('cardBalancesOnly')]], { hidePlaceholder: true });
       addField('date', 'dateColumn', cardTransactions ? columnChoices('date') : columns);
       if (cardTransactions) {
         addField('amount', 'amountColumn', columnChoices('amount'));
@@ -130,7 +138,7 @@ export function installInbox({ t, accountName, onImport, selectedCard }) {
         addField('balance', credit ? 'cardBalanceColumn' : 'balanceColumn', cardTransactions ? columnChoices('balance') : columns, { optional: cardTransactions });
         if (credit && file.balance) status(card, t('cardBalanceSignHelp'));
       }
-      const preview = previewImportFile(file, account);
+      const preview = previewImportFile(file, account, rememberedCategory);
       if (preview.issue === 'dateFormatNeeded' || file.dateFormat) {
         addField('dateFormat', 'dateFormat', [['month', t('monthFirst')], ['day', t('dayFirst')]]);
       }
@@ -142,6 +150,7 @@ export function installInbox({ t, accountName, onImport, selectedCard }) {
       if (preview.transactions?.length) {
         const dates = preview.transactions.map(row => row.date).sort();
         status(card, `${preview.transactions.length} ${t('cardTransactions')} · ${dates[0]} — ${dates.at(-1)}`);
+        if (file.refreshCategories) status(card, `${t('matchedCategoryRows')} · ${matchedCardRows(preview.transactions, file.accountId, cardIndex)}`);
         const sample = document.createElement('pre');
         sample.textContent = preview.transactions.slice(0, 4)
           .map(row => `${row.date}  ${(row.amount / 100).toFixed(2)}  ${t(row.kind)}`).join('\n');
@@ -203,13 +212,18 @@ export function installInbox({ t, accountName, onImport, selectedCard }) {
     const overflow = incoming.length + files.length > 30;
     render();
     try {
-      const { mappings } = getLedger();
+      const { accounts, mappings, transactions } = getLedger();
+      const cards = accounts.filter(account => account.type === 'credit');
       for (const file of incoming.slice(0, 30 - files.length)) {
         try {
           if (!/\.(csv|tsv)$/i.test(file.name)) throw new StatementReadError('statementFileType');
           if (file.size > maxStatementSize) throw new StatementReadError('statementFileSize');
           const statement = await readStatement(await file.arrayBuffer(), mappings);
-          files.push({ name: file.name, ...statement, accountId: statement.accountId || selectedCard() });
+          const rememberedCredit = cards.some(card => card.id === statement.accountId) ? statement.accountId : '';
+          const accountId = categoryRecovery ? selectedCard() || rememberedCredit || (cards.length === 1 ? cards[0].id : '') : statement.accountId || selectedCard();
+          const staged = { name: file.name, ...statement, accountId, refreshCategories: categoryRecovery };
+          if (categoryRecovery) Object.assign(staged, suggestCategoryRecovery(staged, transactions));
+          files.push(staged);
         } catch (error) {
           files.push({ name: file.name, error: error instanceof StatementReadError ? error.message : 'statementReadFailed' });
         }
@@ -226,14 +240,18 @@ export function installInbox({ t, accountName, onImport, selectedCard }) {
   confirmation.addEventListener('change', () => render());
   zone.addEventListener('dragover', event => event.preventDefault());
   zone.addEventListener('drop', event => { event.preventDefault(); addFiles(event.dataTransfer.files); });
-  $('import-button').addEventListener('click', () => {
+  function openInbox(recovery = false) {
+    categoryRecovery = recovery;
     files = [];
     input.value = '';
     confirmation.checked = false;
     $('import-error').textContent = '';
+    $('category-recovery-help').hidden = !recovery;
+    $('import-add-account').hidden = recovery;
     render();
     dialog.showModal();
-  });
+  }
+  $('import-button').addEventListener('click', () => openInbox());
   dialog.addEventListener('cancel', event => { if (saving || loading) event.preventDefault(); });
   function discardReview() {
     files = [];
@@ -268,6 +286,7 @@ export function installInbox({ t, accountName, onImport, selectedCard }) {
   });
   return {
     render,
+    openCategoryRecovery() { openInbox(true); },
     selectAccount(id) {
       const unresolved = files.filter(file => !file.error && !file.accountId);
       if (unresolved.length === 1) {

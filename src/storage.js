@@ -156,6 +156,7 @@ export const saveObservations = items => updateLedger(data => {
 export const clearObservations = accountId => updateLedger(data => {
   data.observations = accountId ? data.observations.filter(item => item.accountId !== accountId) : [];
   data.transactions = accountId ? data.transactions.filter(item => item.accountId !== accountId) : [];
+  if (data.categoryRules) data.categoryRules = accountId ? data.categoryRules.filter(rule => rule.accountId !== accountId) : [];
   data.imports = data.imports.flatMap(entry => {
     const files = accountId ? entry.files.filter(file => file.accountId !== accountId) : [];
     if (!files.length) return [];

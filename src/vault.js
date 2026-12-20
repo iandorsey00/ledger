@@ -1,5 +1,7 @@
 import { accountTypes, validDate } from './domain.js';
 import { spendingCategories, validCardKind } from './cards.js';
+import { normalizeCategoryText } from './card-categories.js';
+import { canAssignCategory, categoryGroupFields, categoryRuleKey } from './card-category-groups.js';
 
 const format = 'ledger-vault';
 const version = 1;
@@ -71,6 +73,16 @@ export function validateVault(data) {
     if ((account.creditLimit !== undefined && (!Number.isFinite(account.creditLimit) || account.creditLimit <= 0 || account.creditLimit > 10_000_000_000_000))
       || (account.minimumPayment !== undefined && (!Number.isFinite(account.minimumPayment) || account.minimumPayment < 0 || account.minimumPayment > 10_000_000_000_000))
       || (account.apr !== undefined && (!Number.isFinite(account.apr) || account.apr < 0 || account.apr > 1000))) throw new Error('Invalid card terms');
+  }
+  if (data.categoryRules !== undefined && !Array.isArray(data.categoryRules)) throw new Error('Invalid category rules');
+  const ruleKeys = new Set();
+  for (const rule of data.categoryRules ?? []) {
+    if (!creditIds.has(rule?.accountId) || !categoryGroupFields.includes(rule.field) || !canAssignCategory(rule.category)
+      || typeof rule.name !== 'string' || rule.name.length > 2_000 || typeof rule.value !== 'string'
+      || !rule.value || normalizeCategoryText(rule.name) !== rule.value) throw new Error('Invalid category rule');
+    const key = categoryRuleKey(rule);
+    if (ruleKeys.has(key)) throw new Error('Duplicate category rule');
+    ruleKeys.add(key);
   }
   for (const item of data.observations) {
     if (!validateObservation(item)) throw new Error('Invalid balance');

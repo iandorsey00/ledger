@@ -1,6 +1,7 @@
 import { analyzeDailyBalanceCsv, inferDateFormat, parseCsv } from './csv.js';
 import { indexCardTransactions, previewCardTransactions } from './cards.js';
 import { recheckCardTransaction } from './card-categories.js';
+import { buildCategoryLookup } from './card-category-groups.js';
 
 const postingDates = ['posting date', 'posted date', 'date posted', 'post date', '入账日期'];
 const aliases = {
@@ -78,6 +79,7 @@ export async function readStatement(bytes, mappings) {
     parsed: { ...parsed, rows: [...rows.values()] }, duplicateRows: parsed.rows.length - rows.size,
     signature, identity, hash: await digest(bytes),
     date: remembered?.date ?? only('date'),
+    dateChoices: matchingHeaders(parsed.headers, 'date'),
     balance: remembered?.balance ?? only('balance'),
     accountId: identity && remembered?.identity === identity ? remembered.accountId : '',
     order: '', dateFormat: remembered?.dateFormat ?? '', remember: false, replace: false,
@@ -104,12 +106,61 @@ export function previewStatement(file) {
   }
 }
 
-export function previewImportFile(file, account) {
+export function previewImportFile(file, account, rememberedCategory) {
   if (account?.type !== 'credit' || file.cardMode === 'balances') return previewStatement(file);
   const card = previewCardTransactions(file.refreshCategories ? { ...file, balance: '' } : file);
+  if (card.transactions && rememberedCategory) {
+    card.transactions = card.transactions.map(row => {
+      const category = rememberedCategory({ ...row, accountId: account.id });
+      return category ? { ...row, category } : row;
+    });
+  }
   if (card.issue || !file.balance || file.refreshCategories) return card;
   const balances = previewStatement(file);
   return { ...card, ...balances };
+}
+
+export function matchedCardRows(transactions, accountId, index) {
+  const ids = new Set();
+  for (const row of transactions) {
+    // During recovery, an ID with mismatched dates or amounts cannot support a guess.
+    try {
+      const { existing, anonymousMatch } = index.match({ ...row, accountId });
+      const match = existing ?? anonymousMatch;
+      if (match) ids.add(match.id);
+    } catch {
+      continue;
+    }
+  }
+  return ids.size;
+}
+
+export function suggestCategoryRecovery(file, transactions) {
+  const existing = transactions.filter(row => row.accountId === file.accountId);
+  if (!existing.length) return {};
+  const index = indexCardTransactions(existing);
+  const dates = [...new Set([file.date, ...(file.dateChoices ?? [])].filter(Boolean))];
+  // Sample across long files, then run the normal checks on the full statement.
+  const stride = Math.max(1, Math.ceil(file.parsed.rows.length / 100));
+  const parsed = { ...file.parsed, rows: file.parsed.rows.filter((_, index) => index % stride === 0) };
+  const candidates = [];
+  for (const date of dates) {
+    const inferred = inferDateFormat(parsed, { ...file, date }, file.amount);
+    const formats = inferred ? [''] : ['month', 'day'];
+    for (const sign of ['positive', 'negative']) {
+      for (const dateFormat of formats) {
+        const options = { date, sign, dateFormat };
+        const result = previewCardTransactions({ ...file, ...options, parsed, balance: '' });
+        const matches = result.transactions ? matchedCardRows(result.transactions, file.accountId, index) : 0;
+        if (matches) candidates.push({ options, matches });
+      }
+    }
+  }
+  const most = Math.max(0, ...candidates.map(candidate => candidate.matches));
+  const best = candidates.filter(candidate => candidate.matches === most);
+  if (!best.length) return {};
+  return Object.fromEntries(Object.entries(best[0].options).filter(([key, value]) =>
+    value && best.every(candidate => candidate.options[key] === value)));
 }
 
 export function applyImport(state, files, id, date) {
@@ -120,6 +171,7 @@ export function applyImport(state, files, id, date) {
   const sources = [];
   const transactions = new Map((state.transactions ?? []).map(row => [row.id, row]));
   const cardIndex = indexCardTransactions(transactions.values());
+  const rememberedCategory = buildCategoryLookup(state.categoryRules);
   const mappings = new Map(state.mappings.map(mapping => [JSON.stringify([mapping.signature, mapping.identity]), mapping]));
   const hashes = new Set(state.imports.flatMap(entry => entry.files.map(file => sourceKey(file.accountId, file.hash))));
   const refreshed = new Set();
@@ -129,7 +181,7 @@ export function applyImport(state, files, id, date) {
     if (hashes.has(hashKey) && !file.refreshCategories) { duplicates += 1; continue; }
     const account = state.accounts.find(account => account.id === file.accountId);
     if (!account) throw new Error('accountNeeded');
-    const preview = previewImportFile(file, account);
+    const preview = previewImportFile(file, account, rememberedCategory);
     if (preview.issue) throw new Error(preview.issue);
     if (file.refreshCategories && preview.transactions) {
       let changed = false;
@@ -137,7 +189,7 @@ export function applyImport(state, files, id, date) {
         const { existing, anonymousMatch } = cardIndex.match({ ...row, accountId: file.accountId });
         const record = existing ?? anonymousMatch;
         if (!record) continue;
-        const next = recheckCardTransaction(record, row);
+        const next = recheckCardTransaction(record, row, rememberedCategory);
         if (next === record) continue;
         transactions.set(next.id, next);
         cardIndex.add(next);

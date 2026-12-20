@@ -38,6 +38,13 @@
 .category-totals li { display: flex; justify-content: space-between; gap: 12px; padding: 8px 0; border-bottom: 1px solid var(--line); }
 .review-filter, .card-pagination { display: flex; align-items: center; gap: 8px; }
 .card-review-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; }
+#category-groups-dialog { width: min(780px, calc(100% - 32px)); }
+.category-groups-content { padding: 28px; }
+.category-groups-content summary { margin-top: 16px; cursor: pointer; }
+.category-groups-list { list-style: none; margin: 0 0 12px; padding: 0; }
+.category-groups-list li { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px 16px; padding: 12px 0; border-bottom: 1px solid var(--line); overflow-wrap: anywhere; }
+.category-group-actions { display: flex; gap: 8px; align-items: flex-end; flex-wrap: wrap; }
+.category-group-actions select { width: auto; max-width: 100%; margin: 0; }
 .card-pagination { justify-content: flex-end; margin-top: 12px; }
 .transaction-table { overflow-x: auto; }
 .transaction-table table { width: 100%; border-collapse: collapse; }

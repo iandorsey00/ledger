@@ -1,11 +1,11 @@
 export const spendingCategories = [
   'groceries', 'dining', 'transport', 'housing', 'utilities', 'shopping', 'health',
-  'travel', 'entertainment', 'education', 'insurance', 'charity', 'fees', 'interest',
+  'travel', 'entertainment', 'education', 'insurance', 'charity', 'personal', 'professionalServices', 'fees', 'interest',
   'otherSpending', 'uncategorized'
 ];
 export const isSpending = kind => ['purchase', 'refund', 'cardFee', 'cardInterest'].includes(kind);
 
-const text = value => (value ?? '').normalize('NFKC').toLowerCase().replace(/[’']/g, '')
+export const normalizeCategoryText = value => (value ?? '').normalize('NFKC').toLowerCase().replace(/[’']/g, '')
   .replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
 
 const issuerCategories = new Map(Object.entries({
@@ -14,7 +14,7 @@ const issuerCategories = new Map(Object.entries({
   restaurants: 'dining', 'dining and restaurants': 'dining', 'fast food': 'dining', 'eating places': 'dining',
   gas: 'transport', gasoline: 'transport', 'gas stations': 'transport', transportation: 'transport',
   automotive: 'transport', auto: 'transport', parking: 'transport', 'public transportation': 'transport',
-  'home improvement': 'housing', 'home and garden': 'housing', rent: 'housing',
+  home: 'housing', 'home improvement': 'housing', 'home and garden': 'housing', rent: 'housing',
   'bills utilities': 'utilities', 'bills and utilities': 'utilities', 'phone cable': 'utilities',
   'internet and phone': 'utilities', 'internet services': 'utilities',
   merchandise: 'shopping', 'department stores': 'shopping', 'online shopping': 'shopping', retail: 'shopping',
@@ -23,6 +23,7 @@ const issuerCategories = new Map(Object.entries({
   airfare: 'travel', airlines: 'travel', hotels: 'travel', lodging: 'travel', 'car rental': 'travel',
   'recreation entertainment': 'entertainment', recreation: 'entertainment', streaming: 'entertainment',
   tuition: 'education', 'schools and education': 'education', 'gifts donations': 'charity',
+  'professional services': 'professionalServices', 'personal care': 'personal',
   donations: 'charity', 'charitable donations': 'charity'
 }));
 
@@ -36,11 +37,12 @@ const merchantRules = [
   ['health', /\b(?:pharmacy|dental|optometry|urgent care|medical clinic)\b/],
   ['utilities', /\b(?:water utility|electric utility|electric cooperative|municipal water)\b/]
 ];
+const ambiguousAdjustments = /^fees (?:and )?adjustments$/;
 
 export function classifyCardTransaction({ sourceType, sourceCategory, description, amount }) {
-  const type = text(sourceType);
-  const label = text(sourceCategory);
-  const merchant = text(description);
+  const type = normalizeCategoryText(sourceType);
+  const label = normalizeCategoryText(sourceCategory);
+  const merchant = normalizeCategoryText(description);
   const category = issuerCategories.get(label) ?? spendingCategories.find(item => item.toLowerCase() === label && item !== 'uncategorized')
     ?? merchantRules.find(([, rule]) => rule.test(merchant))?.[0] ?? 'uncategorized';
   const payment = /^(?:card payment|credit card payment|payment|autopay|automatic payment)$/.test(type)
@@ -55,7 +57,8 @@ export function classifyCardTransaction({ sourceType, sourceCategory, descriptio
     || /\b(?:purchase refund|purchase return)\b/.test(merchant)
     || /^(?:refunds?|returns?)$/.test(label);
   const cardInterest = /^(?:interest|interest charge)$/.test(type) || /^(?:interest charge|purchase interest|cash advance interest)\b/.test(merchant);
-  const cardFee = /^(?:fee|card fee)$/.test(type) || /^(?:annual|late|foreign transaction|cash advance|balance transfer) fee\b/.test(merchant);
+  const cardFee = /^(?:fee|card fee)$/.test(type) || /^(?:annual|late|foreign transaction|cash advance|balance transfer) fee\b/.test(merchant)
+    || /^(?:fees|bank fees|card fees)$/.test(label);
 
   if (payment) return { kind: amount < 0 ? 'payment' : 'needsReview', category: 'uncategorized' };
   if (amount > 0 && cardInterest) return { kind: 'cardInterest', category: 'interest' };
@@ -63,18 +66,21 @@ export function classifyCardTransaction({ sourceType, sourceCategory, descriptio
   if (transfer) return { kind: 'transfer', category: 'uncategorized' };
   if (reward) return { kind: amount < 0 ? 'statementCredit' : 'needsReview', category: 'uncategorized' };
   if (refund) return amount < 0 ? { kind: 'refund', category } : { kind: 'needsReview', category: 'uncategorized' };
+  if (ambiguousAdjustments.test(label)) return { kind: 'needsReview', category: 'uncategorized' };
   if (amount > 0 && (!type || /^(?:sale|purchase|debit|charge)$/.test(type) || category !== 'uncategorized')) return { kind: 'purchase', category };
   if (amount < 0 && category !== 'uncategorized') return { kind: 'refund', category };
   return { kind: 'needsReview', category: 'uncategorized' };
 }
 
-export function recheckCardTransaction(row, source = {}) {
+export function recheckCardTransaction(row, source = {}, rememberedCategory) {
   if (row.edited) return row;
   const { sourceCategory = row.sourceCategory, sourceType = row.sourceType } = source;
   const detected = classifyCardTransaction({ ...row, sourceCategory, sourceType });
   const canReclassify = row.kind === 'needsReview' || row.kind === 'purchase';
-  const kind = canReclassify && detected.kind !== 'needsReview' ? detected.kind : row.kind;
-  const category = isSpending(kind) ? detected.category === 'uncategorized' ? row.category : detected.category : 'uncategorized';
+  const knownAdjustment = ambiguousAdjustments.test(normalizeCategoryText(sourceCategory));
+  const kind = canReclassify && (detected.kind !== 'needsReview' || knownAdjustment) ? detected.kind : row.kind;
+  const remembered = rememberedCategory?.({ ...row, kind, sourceCategory });
+  const category = isSpending(kind) ? remembered ?? (detected.category === 'uncategorized' ? row.category : detected.category) : 'uncategorized';
   if (kind === row.kind && category === row.category && sourceCategory === row.sourceCategory && sourceType === row.sourceType) return row;
   return { ...row, kind, category, ...(sourceCategory && { sourceCategory }), ...(sourceType && { sourceType }) };
 }

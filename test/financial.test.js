@@ -2,9 +2,10 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { financialSnapshot } from '../src/adviser.js';
 import { classifyCardTransaction, recheckCardTransaction } from '../src/card-categories.js';
+import { buildCategoryLookup, cardCategoryGroups, categorizeCardGroup, saveCategoryRule } from '../src/card-category-groups.js';
 import { summarizeCardSpending } from '../src/cards.js';
 import { combineDepositObservations } from '../src/domain.js';
-import { applyImport, previewImportFile, readStatement, undoLastImport } from '../src/imports.js';
+import { applyImport, previewImportFile, readStatement, suggestCategoryRecovery, undoLastImport } from '../src/imports.js';
 import { validateVault } from '../src/vault.js';
 
 const deposit = { id: 'personal-deposit-id', name: 'Private deposit name', type: 'checking', currency: 'USD' };
@@ -130,6 +131,54 @@ test('refreshing an already imported statement recovers category labels without 
   assert.equal(applyImport(state, [refresh], 'again', importedAt).refreshed, undefined);
   assert.doesNotThrow(() => validateVault(state));
   assert.equal(JSON.stringify(financialSnapshot(state, { startDate: '2026-06-01', endDate: '2026-06-30' })).includes('Payments and Credits'), false);
+});
+
+test('issuer category recovery matches the original date and sign and keeps ambiguous adjustments in review', async () => {
+  const labels = new Map([
+    ['Health & Wellness', 'health'], ['Groceries', 'groceries'], ['Food & Drink', 'dining'], ['Gas', 'transport'],
+    ['Automotive', 'transport'], ['Bills & Utilities', 'utilities'], ['Shopping', 'shopping'],
+    ['Entertainment', 'entertainment'], ['Travel', 'travel'], ['Professional Services', 'professionalServices'],
+    ['Education', 'education'], ['Home', 'housing'], ['Personal', 'personal']
+  ]);
+  const csv = ['Trans. Date,Post Date,Description,Amount,Category', ...[...labels.keys(), 'Fees & Adjustments']
+    .map((label, index) => `06/14/2026,06/15/2026,Example ${index},-${index + 10}.00,${label}`)].join('\n');
+  const file = { ...await readStatement(encode(csv), []), accountId: card.id };
+  const state = fresh();
+  applyImport(state, [{ ...file, date: 'Trans. Date', sign: 'negative', category: '' }], 'original', importedAt);
+  const suggested = suggestCategoryRecovery(file, state.transactions);
+  assert.deepEqual(suggested, { date: 'Trans. Date', sign: 'negative' });
+  const result = applyImport(state, [{ ...file, ...suggested, refreshCategories: true }], 'recovery', importedAt);
+  assert.equal(result.refreshed, state.transactions.length);
+  assert.deepEqual(state.transactions.slice(0, -1).map(row => row.category), [...labels.values()]);
+  assert.equal(state.transactions.at(-1).kind, 'needsReview');
+});
+
+test('group edits are scoped to the reviewed rows and remembered choices stay on their card', async () => {
+  const state = fresh();
+  const rows = [
+    '2026-01-12,SQ * Fictional seller #101,-19.00,Sale,,same-merchant-1',
+    '2026-01-13,Fictional seller STORE #202,-21.00,Sale,,same-merchant-2',
+    '2026-01-14,Fictional seller #300,-30.00,Sale,,not-in-range',
+    '2026-01-14,Fictional seller #401,-1.00,Fee,,not-a-purchase'
+  ];
+  applyImport(state, [await statement(rows)], 'first', importedAt);
+  const groups = cardCategoryGroups(state.transactions.filter(row => row.date < '2026-01-14'), 'merchant');
+  assert.equal(groups.length, 1);
+  assert.equal(groups[0].name, 'Fictional seller');
+  assert.equal(groups[0].net, 40);
+  assert.equal(categorizeCardGroup(state, groups[0], 'personal', true), 2);
+  assert.deepEqual(state.transactions.map(row => row.category), ['personal', 'personal', 'uncategorized', 'fees']);
+  assert.equal(state.transactions[0].edited, true);
+  assert.doesNotThrow(() => validateVault(state));
+
+  applyImport(state, [await statement(['2026-01-16,Fictional seller #402,-13.00,Sale,Shopping,new-row'])], 'later', importedAt);
+  assert.equal(state.transactions.at(-1).category, 'personal');
+  assert.equal(buildCategoryLookup(state.categoryRules)({ ...state.transactions.at(-1), accountId: 'different-card' }), undefined);
+  assert.equal(buildCategoryLookup(state.categoryRules)({ ...state.transactions.at(-1), kind: 'payment' }), undefined);
+  assert.equal(JSON.stringify(financialSnapshot(state, { startDate: '2026-01-01', endDate: '2026-01-31' }, { details: true })).includes('Fictional seller'), false);
+  saveCategoryRule(state, groups[0], '');
+  assert.equal(state.categoryRules.length, 0);
+  assert.equal(state.transactions.at(-1).category, 'personal');
 });
 
 test('an overlapping statement can supply missing transaction IDs without duplicating charges', async () => {
