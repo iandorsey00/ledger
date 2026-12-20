@@ -10,6 +10,8 @@ const aliases = {
 const normalizedHeader = value => value.normalize('NFKC').toLowerCase().trim().replace(/[_.-]+/g, ' ').replace(/\s+/g, ' ');
 const keyOf = item => JSON.stringify([item.accountId, item.date]);
 
+export class StatementReadError extends Error {}
+
 function matchingHeaders(headers, field) {
   return headers.filter(header => aliases[field].includes(normalizedHeader(header)));
 }
@@ -17,10 +19,11 @@ function matchingHeaders(headers, field) {
 function uniformColumn(parsed, field) {
   const matches = matchingHeaders(parsed.headers, field);
   if (!matches.length) return null;
-  if (matches.length !== 1) throw new Error('Conflicting metadata');
-  const values = new Set(parsed.rows.map(row => row[parsed.headers.indexOf(matches[0])]));
-  if (values.size !== 1 || ![...values][0]) throw new Error('Multiple or incomplete account identifiers or currencies');
-  return [...values][0];
+  if (matches.length !== 1) throw new StatementReadError('statementMetadataColumns');
+  const column = parsed.headers.indexOf(matches[0]);
+  const value = parsed.rows[0][column];
+  if (!value || parsed.rows.some(row => row[column] !== value)) throw new StatementReadError('statementMetadataValues');
+  return value;
 }
 
 async function digest(bytes) {
@@ -29,16 +32,22 @@ async function digest(bytes) {
 }
 
 export async function readStatement(bytes, mappings) {
-  const text = new TextDecoder('utf-8', { fatal: true }).decode(bytes);
+  let text;
+  try {
+    text = new TextDecoder('utf-8', { fatal: true }).decode(bytes);
+  } catch {
+    throw new StatementReadError('statementEncoding');
+  }
   const candidates = [',', '\t'].flatMap(delimiter => {
     try { return [[delimiter, parseCsv(text, delimiter)]]; } catch { return []; }
   });
-  if (candidates.length !== 1) throw new Error('Invalid or ambiguous delimiter');
+  if (!candidates.length) throw new StatementReadError('statementStructure');
+  if (candidates.length > 1) throw new StatementReadError('statementDelimiter');
   const [delimiter, parsed] = candidates[0];
   const institution = uniformColumn(parsed, 'institution');
   const identifier = uniformColumn(parsed, 'identity');
   const currency = uniformColumn(parsed, 'currency');
-  if (currency && currency.toUpperCase() !== 'USD') throw new Error('Unsupported currency');
+  if (currency && currency.toUpperCase() !== 'USD') throw new StatementReadError('unsupportedCurrency');
   // Masked or abbreviated identifiers can be shared by distinct accounts.
   const stableIdentifier = identifier && /^[a-z0-9][a-z0-9-]{5,}$/i.test(identifier) && !/x{3,}/i.test(identifier);
   const identity = stableIdentifier && institution

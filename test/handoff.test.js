@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { applyImport, previewStatement, readStatement, undoLastImport } from '../src/imports.js';
+import { applyImport, previewStatement, readStatement, StatementReadError, undoLastImport } from '../src/imports.js';
 import { createVaultKey, openVault, sealVault } from '../src/vault.js';
 import { balanceDifference, combineDepositObservations } from '../src/domain.js';
 import { drawReport } from '../src/export.js';
@@ -68,9 +68,22 @@ test('ambiguous dates need confirmation and unsupported currencies are rejected'
   assert.equal(previewStatement(file).issue, 'dateFormatNeeded');
   file.dateFormat = 'day';
   assert.equal(previewStatement(file).observations[0].date, '2026-04-03');
-  await assert.rejects(readStatement(encode('Date,Balance,Currency\n2026-01-01,9.25,CAD'), []), /currency/);
+  await assert.rejects(readStatement(encode('Date,Balance,Currency\n2026-01-01,9.25,CAD'), []), { message: 'unsupportedCurrency' });
   const invalid = await readStatement(encode('Date,Balance\n2026-02-30,9.25'), []);
   assert.equal(previewStatement(invalid).issue, 'invalidRows');
+});
+
+test('statement read failures identify encoding, table structure, delimiters, and metadata', async () => {
+  const cases = [
+    [Uint8Array.of(0xff), 'statementEncoding'],
+    [encode('Date,Balance\n2026-01-01,9.25,extra'), 'statementStructure'],
+    [encode('Date\tBalance,Description\n2026-01-01\t9.25,Deposit'), 'statementDelimiter'],
+    [encode('Date,Balance,Bank,Institution\n2026-01-01,9.25,Demo,Demo'), 'statementMetadataColumns'],
+    [encode('Date,Balance,Account ID\n2026-01-01,9.25,One\n2026-01-02,10.00,Two'), 'statementMetadataValues']
+  ];
+  for (const [bytes, message] of cases) {
+    await assert.rejects(readStatement(bytes, []), error => error instanceof StatementReadError && error.message === message);
+  }
 });
 
 test('overlap requires explicit replacement, undo restores earlier balances and protects edits', async () => {

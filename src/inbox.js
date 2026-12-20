@@ -1,5 +1,5 @@
 import { maxStatementSize } from './csv.js';
-import { applyImport, previewStatement, readStatement } from './imports.js';
+import { applyImport, previewStatement, readStatement, StatementReadError } from './imports.js';
 import { getLedger, updateLedger } from './storage.js';
 
 export function installInbox({ t, accountName, onImport }) {
@@ -162,10 +162,11 @@ export function installInbox({ t, accountName, onImport }) {
       const { mappings } = getLedger();
       for (const file of incoming.slice(0, 30 - files.length)) {
         try {
-          if (!/\.(csv|tsv)$/i.test(file.name) || file.size > maxStatementSize) throw new Error();
+          if (!/\.(csv|tsv)$/i.test(file.name)) throw new StatementReadError('statementFileType');
+          if (file.size > maxStatementSize) throw new StatementReadError('statementFileSize');
           files.push({ name: file.name, ...await readStatement(await file.arrayBuffer(), mappings) });
         } catch (error) {
-          files.push({ name: file.name, error: error.message === 'Unsupported currency' ? 'unsupportedCurrency' : 'invalidStatement' });
+          files.push({ name: file.name, error: error instanceof StatementReadError ? error.message : 'statementReadFailed' });
         }
       }
     } finally {
