@@ -46,7 +46,13 @@ export function parseCsv(text, delimiter = ',') {
   if (typeof text !== 'string' || text.length > maxStatementSize || text.includes('\0')) throw new Error('Invalid CSV');
   const [headers, ...rows] = parseRows(text.replace(/^\uFEFF/, ''), delimiter);
   if (!rows.length || headers.length < 2 || headers.some(header => !header)
-    || new Set(headers).size !== headers.length || rows.some(row => row.length !== headers.length)) throw new Error('Invalid CSV');
+    || new Set(headers).size !== headers.length) throw new Error('Invalid CSV');
+  for (const row of rows) {
+    if (row.length === headers.length) continue;
+    if (row.length < headers.length || row.slice(headers.length).some(Boolean)) throw new Error('Invalid CSV');
+    // Some statement exports append an extra delimiter after the last field.
+    row.length = headers.length;
+  }
   return { headers, rows };
 }
 

@@ -45,6 +45,23 @@ test('mixed CSV and TSV batch previews multiline fields and imports two accounts
   assert.equal(balanceDifference(0.3, 0.2), 0.1);
 });
 
+test('statements with extra empty trailing fields preserve the mapped columns', async () => {
+  const csv = [
+    'Details,Posting Date,Description,Amount,Type,Balance,Check or Slip #',
+    'CREDIT,06/15/2026,"Interest, monthly",0.25,DEPOSIT,300.25,,',
+    'CREDIT,06/04/2026,"Demo transfer",100.00,TRANSFER,300.00,,'
+  ].join('\r\n');
+  const file = await readStatement(encode(csv), []);
+  assert.deepEqual(file.parsed.rows[0], ['CREDIT', '06/15/2026', 'Interest, monthly', '0.25', 'DEPOSIT', '300.25', '']);
+  assert.equal(file.date, 'Posting Date');
+  assert.equal(file.balance, 'Balance');
+  assert.deepEqual(previewStatement(file).observations, [
+    { date: '2026-06-04', balance: 300 },
+    { date: '2026-06-15', balance: 300.25 }
+  ]);
+  await assert.rejects(readStatement(encode('Date,Balance,Reference\n2026-06-15,300.25'), []), { message: 'statementStructure' });
+});
+
 test('remembered columns only select an account for an exact statement identity', async () => {
   const state = makeState();
   const makeFile = (account, date) => encode(`Bank,Account Number,Posted On,Ledger Total\nFictional Bank,${account},${date},50.10`);
