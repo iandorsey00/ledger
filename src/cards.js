@@ -1,60 +1,29 @@
 import { inferDateFormat, normalizedDate, parseBalance } from './csv.js';
 import { cents, fromCents } from './domain.js';
+import { classifyCardTransaction, isSpending } from './card-categories.js';
 
-export const spendingCategories = [
-  'groceries', 'dining', 'transport', 'housing', 'utilities', 'shopping', 'health',
-  'travel', 'entertainment', 'education', 'insurance', 'charity', 'fees', 'interest',
-  'otherSpending', 'uncategorized'
-];
-export const transactionKinds = ['purchase', 'refund', 'payment', 'transfer', 'cardFee', 'cardInterest', 'needsReview'];
-const spendingKinds = new Set(['purchase', 'refund', 'cardFee', 'cardInterest']);
-const categoryAliases = new Map(Object.entries({
-  'food & drink': 'dining', restaurants: 'dining', gas: 'transport', transportation: 'transport',
-  'automotive': 'transport', 'bills & utilities': 'utilities', 'health & wellness': 'health',
-  medical: 'health', 'home improvement': 'housing', 'gifts & donations': 'charity', 'fees & adjustments': 'fees'
-}));
+export { spendingCategories } from './card-categories.js';
+export const transactionKinds = ['purchase', 'refund', 'payment', 'statementCredit', 'transfer', 'cardFee', 'cardInterest', 'needsReview'];
+export const cardColumnFields = ['date', 'amount', 'description', 'category', 'transactionType', 'transactionId', 'balance'];
 
 export function validCardKind(kind, amount) {
   if (!transactionKinds.includes(kind)) return false;
-  if (kind === 'refund' || kind === 'payment') return amount < 0;
+  if (kind === 'refund' || kind === 'payment' || kind === 'statementCredit') return amount < 0;
   if (kind === 'purchase' || kind === 'cardFee' || kind === 'cardInterest') return amount > 0;
   return true;
 }
 
-function importedKind(type, description, amount) {
-  const source = type.toLowerCase().replace(/[_-]+/g, ' ').trim();
-  if (/^(payment|autopay|card payment|credit card payment|automatic payment)$/.test(source)
-    || /^(?:(?:automatic|online|mobile|web) payment\b|payment\s*-?\s*(?:thank you|received)\b)/i.test(description)) {
-    return amount < 0 ? 'payment' : 'needsReview';
-  }
-  if (/\b(?:transfer|cash advance)\b/.test(source) || /^(?:balance transfer|cash advance)\b/i.test(description)) return 'transfer';
-  if (amount > 0 && (/^(?:interest|interest charge)$/.test(source) || /^interest charge\b/i.test(description))) return 'cardInterest';
-  if (amount > 0 && (/^(?:fee|card fee)$/.test(source) || /^(?:annual|late|foreign transaction) fee\b/i.test(description))) return 'cardFee';
-  if (amount < 0 && /^(?:return|refund|purchase return|merchandise return)$/.test(source)) return 'refund';
-  if (source && !/^(?:sale|purchase|debit|charge)$/.test(source)) return 'needsReview';
-  return amount > 0 ? 'purchase' : 'needsReview';
-}
-
-function importedCategory(value, kind) {
-  if (kind === 'cardInterest') return 'interest';
-  if (kind === 'cardFee') return 'fees';
-  if (!spendingKinds.has(kind)) return 'uncategorized';
-  const name = value.toLowerCase();
-  return categoryAliases.get(name) ?? spendingCategories.find(category => category.toLowerCase() === name) ?? 'uncategorized';
-}
-
 export function previewCardTransactions(file) {
-  const { parsed, date, amount, sign } = file;
-  if (!date || !amount || date === amount) return { issue: 'cardMappingNeeded' };
+  const { parsed, amount, sign } = file;
+  const indices = cardColumnFields.map(field => parsed.headers.indexOf(file[field]));
+  const [dateIndex, amountIndex, descriptionIndex, categoryIndex, typeIndex, idIndex] = indices;
+  const mapped = indices.filter(index => index >= 0);
+  if (dateIndex < 0 || amountIndex < 0) return { issue: 'cardMappingNeeded' };
+  if (new Set(mapped).size !== mapped.length) return { issue: 'cardColumnConflict' };
   if (sign !== 'positive' && sign !== 'negative') return { issue: 'cardSignNeeded' };
   const inferred = inferDateFormat(parsed, file, amount);
   if (inferred === 'invalid') return { issue: 'invalidCardRows' };
   if (!inferred && !file.dateFormat) return { issue: 'dateFormatNeeded' };
-  const column = key => parsed.headers.indexOf(file[key]);
-  const [dateIndex, amountIndex, descriptionIndex, categoryIndex, typeIndex, idIndex] =
-    ['date', 'amount', 'description', 'category', 'transactionType', 'transactionId'].map(column);
-  const mapped = [dateIndex, amountIndex, descriptionIndex, categoryIndex, typeIndex, idIndex].filter(index => index >= 0);
-  if (new Set(mapped).size !== mapped.length) return { issue: 'cardMappingNeeded' };
   const transactions = [];
   const seen = new Set();
   const sourceIds = new Map();
@@ -68,9 +37,11 @@ export function previewCardTransactions(file) {
       const description = row[descriptionIndex] ?? '';
       const sourceId = row[idIndex] || undefined;
       if (description.length > 2_000 || (row[idIndex]?.length ?? 0) > 256) throw new Error('Field too long');
-      const kind = importedKind(row[typeIndex] ?? '', description, amount);
-      const category = importedCategory(row[categoryIndex] ?? '', kind);
-      const transaction = { date, amount, description, kind, category, ...(sourceId && { sourceId }) };
+      const sourceType = row[typeIndex]?.slice(0, 256);
+      const sourceCategory = row[categoryIndex]?.slice(0, 256);
+      const classification = classifyCardTransaction({ sourceType, sourceCategory, description, amount });
+      const transaction = { date, amount, description, ...classification, ...(sourceId && { sourceId }),
+        ...(sourceType && { sourceType }), ...(sourceCategory && { sourceCategory }) };
       const fields = transactionFields(transaction);
       if (sourceId && sourceIds.has(sourceId) && sourceIds.get(sourceId) !== fields) return { issue: 'cardIdConflict' };
       if (sourceId) sourceIds.set(sourceId, fields);
@@ -89,7 +60,7 @@ export const transactionFields = row => JSON.stringify([row.date, row.amount, ro
 
 export function indexCardTransactions(transactions) {
   const byId = new Map();
-  const byFields = new Set();
+  const byFields = new Map();
   const anonymous = new Map();
   const fieldKey = row => JSON.stringify([row.accountId, transactionFields(row)]);
   function add(row) {
@@ -98,17 +69,18 @@ export function indexCardTransactions(transactions) {
       byId.set(JSON.stringify([row.accountId, row.sourceId]), row);
       if (anonymous.get(key)?.id === row.id) anonymous.delete(key);
     } else anonymous.set(key, row);
-    byFields.add(key);
+    const previous = byFields.get(key);
+    byFields.set(key, previous === undefined || previous?.id === row.id ? row : null);
   }
   for (const row of transactions) add(row);
   return {
     add,
     match(row) {
       const key = fieldKey(row);
-      if (!row.sourceId) return { duplicate: byFields.has(key) };
+      if (!row.sourceId) return { duplicate: byFields.has(key), existing: byFields.get(key) };
       const existing = byId.get(JSON.stringify([row.accountId, row.sourceId]));
       if (existing && transactionFields(existing) !== transactionFields(row)) throw new Error('cardIdConflict');
-      return { duplicate: Boolean(existing), anonymousMatch: existing ? undefined : anonymous.get(key) };
+      return { duplicate: Boolean(existing), existing, anonymousMatch: existing ? undefined : anonymous.get(key) };
     }
   };
 }
@@ -118,19 +90,21 @@ export function summarizeCardSpending(rows) {
   let charges = 0n;
   let refunds = 0n;
   let payments = 0n;
+  let credits = 0n;
   let review = 0;
   for (const row of rows) {
     const amount = BigInt(row.amount);
-    if (spendingKinds.has(row.kind)) {
+    if (isSpending(row.kind)) {
       if (amount > 0) charges += amount;
       else refunds -= amount;
       categories.set(row.category, (categories.get(row.category) ?? 0n) + amount);
     } else if (row.kind === 'payment') payments -= amount;
+    else if (row.kind === 'statementCredit') credits -= amount;
     else if (row.kind === 'needsReview') review += 1;
   }
   return {
     transactionCount: rows.length, reviewCount: review,
-    charges: fromCents(charges), refunds: fromCents(refunds), payments: fromCents(payments),
+    charges: fromCents(charges), refunds: fromCents(refunds), payments: fromCents(payments), statementCredits: fromCents(credits),
     netSpending: fromCents(charges - refunds),
     categories: [...categories].sort(([keyA, a], [keyB, b]) => Number(b - a) || keyA.localeCompare(keyB))
       .map(([category, amount]) => ({ category, amount: fromCents(amount) }))

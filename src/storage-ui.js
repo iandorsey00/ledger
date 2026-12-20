@@ -13,6 +13,7 @@ export async function installStorageControls({ t, defaultAccounts, demoObservati
   let exists;
   gate.addEventListener('cancel', event => event.preventDefault());
   $('unlock-title').textContent = t('storage');
+  $('vault-location').textContent = location.origin;
   gate.showModal();
   try {
     exists = await vaultExists();

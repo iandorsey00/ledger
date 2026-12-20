@@ -1,8 +1,10 @@
 import { analyzeDailyBalanceCsv, inferDateFormat, parseCsv } from './csv.js';
 import { indexCardTransactions, previewCardTransactions } from './cards.js';
+import { recheckCardTransaction } from './card-categories.js';
 
+const postingDates = ['posting date', 'posted date', 'date posted', 'post date', '入账日期'];
 const aliases = {
-  date: ['posting date', 'posted date', 'date posted', 'date', 'transaction date', 'effective date', '日期', '交易日期', '入账日期'],
+  date: [...postingDates, 'date', 'transaction date', 'trans date', 'effective date', '日期', '交易日期'],
   balance: ['running balance', 'closing balance', 'ending balance', 'balance', 'account balance', '余额', '账户余额'],
   identity: ['account id', 'account number', 'account no', '账号', '账户号码'],
   institution: ['institution', 'financial institution', 'bank', '银行'],
@@ -65,6 +67,10 @@ export async function readStatement(bytes, mappings) {
     || mappings.find(mapping => mapping.signature === signature && mapping.identity === null);
   const only = field => {
     const matches = matchingHeaders(parsed.headers, field);
+    if (field === 'date' && matches.length > 1) {
+      const posted = matches.filter(header => postingDates.includes(normalizedHeader(header)));
+      if (posted.length === 1) return posted[0];
+    }
     return matches.length === 1 ? matches[0] : '';
   };
   const rows = new Map(parsed.rows.map(row => [JSON.stringify(row), row]));
@@ -100,8 +106,8 @@ export function previewStatement(file) {
 
 export function previewImportFile(file, account) {
   if (account?.type !== 'credit' || file.cardMode === 'balances') return previewStatement(file);
-  const card = previewCardTransactions(file);
-  if (card.issue || !file.balance) return card;
+  const card = previewCardTransactions(file.refreshCategories ? { ...file, balance: '' } : file);
+  if (card.issue || !file.balance || file.refreshCategories) return card;
   const balances = previewStatement(file);
   return { ...card, ...balances };
 }
@@ -116,14 +122,31 @@ export function applyImport(state, files, id, date) {
   const cardIndex = indexCardTransactions(transactions.values());
   const mappings = new Map(state.mappings.map(mapping => [JSON.stringify([mapping.signature, mapping.identity]), mapping]));
   const hashes = new Set(state.imports.flatMap(entry => entry.files.map(file => sourceKey(file.accountId, file.hash))));
+  const refreshed = new Set();
   let duplicates = 0;
   for (const file of files) {
     const hashKey = sourceKey(file.accountId, file.hash);
-    if (hashes.has(hashKey)) { duplicates += 1; continue; }
+    if (hashes.has(hashKey) && !file.refreshCategories) { duplicates += 1; continue; }
     const account = state.accounts.find(account => account.id === file.accountId);
     if (!account) throw new Error('accountNeeded');
     const preview = previewImportFile(file, account);
     if (preview.issue) throw new Error(preview.issue);
+    if (file.refreshCategories && preview.transactions) {
+      let changed = false;
+      for (const row of preview.transactions) {
+        const { existing, anonymousMatch } = cardIndex.match({ ...row, accountId: file.accountId });
+        const record = existing ?? anonymousMatch;
+        if (!record) continue;
+        const next = recheckCardTransaction(record, row);
+        if (next === record) continue;
+        transactions.set(next.id, next);
+        cardIndex.add(next);
+        refreshed.add(next.id);
+        changed = true;
+      }
+      if (!changed) duplicates += 1;
+      continue;
+    }
     const { observations } = preview;
     const transactionCount = transactions.size;
     const changeCount = changes.length;
@@ -179,10 +202,10 @@ export function applyImport(state, files, id, date) {
   if (sources.length) {
     state.observations = [...current.values()];
     state.mappings = [...mappings.values()];
-    if (state.transactions || transactions.size) state.transactions = [...transactions.values()];
     state.imports.push({ id, date, files: sources, changes, ...(identified.length && { identified }) });
   }
-  return { imported: sources.length, duplicates };
+  if (refreshed.size || (sources.length && (state.transactions || transactions.size))) state.transactions = [...transactions.values()];
+  return { imported: sources.length, duplicates, ...(refreshed.size && { refreshed: refreshed.size }) };
 }
 
 export function undoLastImport(state) {

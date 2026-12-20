@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { financialSnapshot } from '../src/adviser.js';
+import { classifyCardTransaction, recheckCardTransaction } from '../src/card-categories.js';
 import { summarizeCardSpending } from '../src/cards.js';
 import { combineDepositObservations } from '../src/domain.js';
 import { applyImport, previewImportFile, readStatement, undoLastImport } from '../src/imports.js';
@@ -31,7 +32,7 @@ test('card CSV retries and overlapping exports ignore duplicate rows', async () 
   const later = await statement([purchase, refund, sameChargeNewId, sameChargeNewId]);
   applyImport(state, [later], 'later', importedAt);
   assert.deepEqual(summarizeCardSpending(state.transactions), {
-    transactionCount: 4, reviewCount: 0, charges: 38.1, refunds: 3.1, payments: 100, netSpending: 35,
+    transactionCount: 4, reviewCount: 0, charges: 38.1, refunds: 3.1, payments: 100, statementCredits: 0, netSpending: 35,
     categories: [{ category: 'groceries', amount: 35 }]
   });
   assert.doesNotThrow(() => validateVault(state));
@@ -55,6 +56,80 @@ test('card rows without IDs deduplicate in a batch and ambiguous credits remain 
   assert.equal(totals.reviewCount, 1);
   assert.equal(totals.netSpending, 19.05);
   assert.equal(previewImportFile({ ...first, sign: '' }, card).issue, 'cardSignNeeded');
+});
+
+test('a card export with category and no transaction type imports using its posting date', async () => {
+  const csv = [
+    'Trans. Date,Post Date,Description,Amount,Category',
+    '06/14/2026,06/15/2026,Demo supermarket,19.25,Supermarkets',
+    '06/16/2026,06/17/2026,INTERNET PAYMENT - THANK YOU,-20.00,Payments and Credits'
+  ].join('\n');
+  const file = { ...await readStatement(encode(csv), []), accountId: card.id, sign: 'positive' };
+  assert.equal(file.date, 'Post Date');
+  assert.equal(file.category, 'Category');
+  assert.equal(file.transactionType, '');
+  assert.equal(previewImportFile({ ...file, transactionType: 'Category' }, card).issue, 'cardColumnConflict');
+  assert.equal(previewImportFile({ ...file, balance: 'Amount' }, card).issue, 'cardColumnConflict');
+  const state = fresh();
+  applyImport(state, [file], 'statement', importedAt);
+  assert.deepEqual(state.transactions.map(({ date, kind, category }) => ({ date, kind, category })), [
+    { date: '2026-06-15', kind: 'purchase', category: 'groceries' },
+    { date: '2026-06-17', kind: 'payment', category: 'uncategorized' }
+  ]);
+  assert.equal(summarizeCardSpending(state.transactions).netSpending, 19.25);
+  assert.equal((await readStatement(encode('Trans. Date,Amount\n06/14/2026,19.25'), [])).date, 'Trans. Date');
+});
+
+test('card classification distinguishes refunds, payments, credits, and unfamiliar debits', () => {
+  const cases = [
+    ['Marketplace order', 'Merchandise', 1425, 'purchase', 'shopping'],
+    ['Trader Joe’s #422', '', 2109, 'purchase', 'groceries'],
+    ['Uber Eats order', '', 876, 'purchase', 'dining'],
+    ['Cash advance fee', '', 300, 'cardFee', 'fees'],
+    ['DIRECTPAY FULL BALANCE', 'Payments and Credits', -10000, 'payment', 'uncategorized'],
+    ['CASHBACK BONUS REDEMPTION', 'Payments and Credits', -3700, 'statementCredit', 'uncategorized'],
+    ['Merchant refund', 'Merchandise', -1500, 'refund', 'shopping'],
+    ['Unknown credit', 'Payments and Credits', -1499, 'needsReview', 'uncategorized'],
+    ['Generic positive adjustment', '', 1499, 'needsReview', 'uncategorized']
+  ];
+  for (const [description, sourceCategory, amount, kind, category] of cases) {
+    const sourceType = description === 'Generic positive adjustment' ? 'Adjustment' : undefined;
+    assert.deepEqual(classifyCardTransaction({ description, sourceCategory, sourceType, amount }), { kind, category }, description);
+  }
+  const old = { kind: 'needsReview', category: 'uncategorized', amount: -1200, description: 'INTERNET PAYMENT - THANK YOU' };
+  assert.equal(recheckCardTransaction(old).kind, 'payment');
+  const edited = { ...old, edited: true };
+  assert.equal(recheckCardTransaction(edited), edited);
+});
+
+test('refreshing an already imported statement recovers category labels without creating rows', async () => {
+  const state = fresh();
+  const csv = [
+    'Post Date,Description,Amount,Category',
+    '06/15/2026,Fictional merchant,19.25,Supermarkets',
+    '06/17/2026,Fictional edited merchant,15.00,Merchandise',
+    '06/18/2026,CASHBACK BONUS REDEMPTION,-3.15,Payments and Credits'
+  ].join('\n');
+  const file = { ...await readStatement(encode(csv), []), accountId: card.id, sign: 'positive' };
+  applyImport(state, [file], 'old', importedAt);
+  for (const row of state.transactions) delete row.sourceCategory;
+  state.transactions[0].category = 'uncategorized';
+  state.transactions[1].category = 'charity';
+  state.transactions[1].edited = true;
+  state.transactions[2].kind = 'needsReview';
+  const refresh = { ...file, refreshCategories: true };
+  const result = applyImport(state, [refresh], 'refresh', importedAt);
+  assert.equal(result.refreshed, 2);
+  assert.equal(result.imported, 0);
+  assert.equal(state.transactions.length, 3);
+  assert.equal(state.transactions[0].category, 'groceries');
+  assert.equal(state.transactions[1].category, 'charity');
+  assert.equal(state.transactions[2].kind, 'statementCredit');
+  assert.equal(summarizeCardSpending(state.transactions).statementCredits, 3.15);
+  assert.equal(state.imports.length, 1);
+  assert.equal(applyImport(state, [refresh], 'again', importedAt).refreshed, undefined);
+  assert.doesNotThrow(() => validateVault(state));
+  assert.equal(JSON.stringify(financialSnapshot(state, { startDate: '2026-06-01', endDate: '2026-06-30' })).includes('Payments and Credits'), false);
 });
 
 test('an overlapping statement can supply missing transaction IDs without duplicating charges', async () => {

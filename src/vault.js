@@ -100,6 +100,9 @@ export function validateVault(data) {
       || !imports.has(row.importId) || !validDate(row.date) || !Number.isSafeInteger(row.amount) || Math.abs(row.amount) > 1_000_000_000_000_000
       || typeof row.description !== 'string' || row.description.length > 2_000 || !validCardKind(row.kind, row.amount)
       || !spendingCategories.includes(row.category) || (row.edited !== undefined && typeof row.edited !== 'boolean')) throw new Error('Invalid card transaction');
+    if ([row.sourceType, row.sourceCategory].some(value => value !== undefined && (typeof value !== 'string' || value.length > 256))) {
+      throw new Error('Invalid card classification source');
+    }
     if (row.sourceId !== undefined) {
       const key = JSON.stringify([row.accountId, row.sourceId]);
       if (typeof row.sourceId !== 'string' || !row.sourceId || row.sourceId.length > 256 || sourceIds.has(key)) throw new Error('Invalid card reference');

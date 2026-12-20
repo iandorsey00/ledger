@@ -27,7 +27,8 @@ export function financialSnapshot(ledger, range, { exact = false, details = fals
     return {
       recorded_transactions: result.transactionCount, transactions_needing_review: result.reviewCount,
       charges: rows.length ? round(result.charges) : null, refunds: rows.length ? round(result.refunds) : null,
-      payments: rows.length ? round(result.payments) : null, net_spending: rows.length ? round(result.netSpending) : null,
+      payments: rows.length ? round(result.payments) : null, statement_credits: rows.length ? round(result.statementCredits) : null,
+      net_spending: rows.length ? round(result.netSpending) : null,
       categories: result.categories.filter(item => spendingCategories.includes(item.category))
         .map(item => ({ category: item.category, amount: round(item.amount) }))
     };
@@ -68,7 +69,7 @@ export function financialSnapshot(ledger, range, { exact = false, details = fals
     notes: [
       'Use the recorded balances and spending to help with budgeting, emergency savings and paying down card debt. Ask which important financial inputs are missing.',
       'Balances are the latest recorded amounts at each month end or the end of the selected period. Earlier balances can be carried forward. Credit balances represent amounts owed and can be negative for a credit.',
-      'Card spending includes classified purchases, fees and interest, less refunds. Payments, transfers and entries awaiting review are excluded from spending.',
+      'Card spending includes classified purchases, fees and interest, less refunds. Payments, statement credits, transfers and entries awaiting review are excluded from spending.',
       'Transaction coverage is based on imported rows and may be incomplete. A missing month, missing balance or null amount is unknown. This data covers tracked accounts and imported card activity only.'
     ],
     monthly, selected_period_card_spending: spendingTotals(inRange),

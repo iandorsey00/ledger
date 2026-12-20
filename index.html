@@ -51,6 +51,7 @@
         <div><dt data-copy="netSpending">Net spending</dt><dd id="card-net">—</dd></div>
         <div><dt data-copy="refunds">Refunds</dt><dd id="card-refunds">—</dd></div>
         <div><dt data-copy="cardPayments">Card payments</dt><dd id="card-payments">—</dd></div>
+        <div><dt data-copy="statementCredits">Statement credits</dt><dd id="card-credits">—</dd></div>
         <div><dt data-copy="needsReview">Needs review</dt><dd id="card-review-count">0</dd></div>
       </dl>
       <p class="muted" data-copy="cardTotalsHelp">Net spending includes classified purchases, fees and interest, less refunds.</p>
@@ -60,8 +61,13 @@
       </div>
       <div class="chart-heading transaction-heading">
         <h3 data-copy="cardTransactions">Transactions</h3>
-        <label class="review-filter"><input id="review-only" type="checkbox"><span data-copy="showReviewOnly">Needs review only</span></label>
+        <div class="card-review-controls">
+          <label class="review-filter"><input id="review-only" type="checkbox"><span data-copy="showReviewOnly">Needs review only</span></label>
+          <label class="review-filter"><input id="uncategorized-only" type="checkbox"><span data-copy="showUncategorizedOnly">Uncategorized only</span></label>
+          <button id="recheck-card-categories" class="secondary" type="button" data-copy="recheckCardCategories">Recheck categories</button>
+        </div>
       </div>
+      <p class="muted" id="card-recheck-status" role="status"></p>
       <p id="card-error" class="form-error" role="alert"></p>
       <p id="card-no-rows" class="muted"></p>
       <div id="card-table" class="transaction-table" tabindex="0" aria-labelledby="card-spending-heading" hidden>
@@ -108,6 +114,7 @@
   <dialog id="unlock-dialog" aria-labelledby="unlock-title">
     <form id="unlock-form">
       <div class="dialog-heading"><div><h2 id="unlock-title"></h2><p id="unlock-help"></p></div></div>
+      <div class="privacy-note"><strong id="vault-location"></strong><span data-copy="vaultLocationHelp">Each address and browser profile has its own vault. Use your original address or restore an encrypted backup to move your data.</span></div>
       <label><span data-copy="passphrase">Passphrase</span><input id="vault-passphrase" type="password" maxlength="1024" required></label>
       <label id="confirm-passphrase-row"><span data-copy="confirmPassphrase">Confirm passphrase</span><input id="confirm-passphrase" type="password" maxlength="1024" autocomplete="new-password"></label>
       <label class="check-row" id="demo-row"><input id="load-demo" type="checkbox"><span data-copy="loadDemo">Load fictional sample balances on a fresh install</span></label>

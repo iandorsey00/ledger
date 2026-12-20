@@ -321,9 +321,18 @@ function updateRange(useAll) {
   }
 }
 
-function refreshLedger(useAll = false) {
+function refreshLedger(useAll = false, findPopulatedView = false) {
   ({ accounts, observations, transactions } = getLedger());
   if ((!aggregateView() && !accountById(selectedAccount)) || (selectedAccount === 'cards' && !cardAccounts().length)) selectedAccount = 'total';
+  if (findPopulatedView && selectedAccount === 'total' && cardAccounts().length) {
+    const cardIds = new Set(cardAccounts().map(account => account.id));
+    const hasDeposits = observations.some(row => !cardIds.has(row.accountId));
+    const hasCards = transactions.length || observations.some(row => cardIds.has(row.accountId));
+    if (!hasDeposits && hasCards) {
+      selectedAccount = 'cards';
+      useAll = true;
+    }
+  }
   updateRange(useAll);
   $('#custom-range').hidden = true;
   translate();
@@ -343,6 +352,6 @@ installFinancialExport(translateLabel);
 translate();
 await installStorageControls({
   t: translateLabel, defaultAccounts, demoObservations: [...checkingSynthetic, ...savingsSynthetic],
-  onUnlock: refreshLedger,
-  onChange: () => { refreshLedger(true); showStatus(); }
+  onUnlock: () => refreshLedger(false, true),
+  onChange: () => { refreshLedger(true, true); showStatus(); }
 });
