@@ -48,7 +48,6 @@
         <div class="card-review-controls">
           <button id="open-category-groups" class="quiet" type="button" data-copy="categorizeGroups">Categorize groups</button>
           <button id="card-import" class="quiet" type="button" data-copy="import">Import</button>
-          <button id="card-spending-png" class="secondary" type="button" data-copy="spendingDownloadPng" disabled>Download PNG</button>
         </div>
       </div>
       <dl class="spending-metrics">
@@ -60,21 +59,26 @@
         <div><dt data-copy="needsReview">Needs review</dt><dd id="card-review-count">0</dd></div>
       </dl>
       <p class="muted" data-copy="cardTotalsHelp">Net spending includes classified purchases, fees and interest, less refunds.</p>
-      <p id="card-spending-png-error" class="form-error" role="alert"></p>
       <p id="card-chart-empty" class="muted" data-copy="spendingChartsEmpty" hidden>No spending or refunds recorded in this period.</p>
       <div id="card-spending-pies" class="spending-pie-grid" hidden>
         <figure class="spending-figure" aria-labelledby="category-pie-title">
           <figcaption><h3 id="category-pie-title" data-copy="spendingCategoryPie">Charges by category</h3><p class="muted" data-copy="spendingPieBasis">Charges before refunds</p></figcaption>
           <div class="spending-pie-content">
             <svg id="category-pie" viewBox="0 0 120 120" aria-hidden="true"></svg>
-            <ul class="spending-pie-legend" id="category-pie-legend"></ul>
+            <table class="spending-pie-legend" id="category-pie-legend" aria-labelledby="category-pie-title">
+              <thead><tr><th scope="col" data-copy="spendingCategory">Category</th><th scope="col" data-copy="amount">Amount</th><th scope="col" data-copy="spendingSharePercent">Share</th></tr></thead>
+              <tbody></tbody>
+            </table>
           </div>
         </figure>
         <figure class="spending-figure" id="card-share-pie" aria-labelledby="card-pie-title" hidden>
           <figcaption><h3 id="card-pie-title" data-copy="spendingCardPie">Charges by card</h3><p class="muted" data-copy="spendingPieBasis">Charges before refunds</p></figcaption>
           <div class="spending-pie-content">
             <svg id="card-pie" viewBox="0 0 120 120" aria-hidden="true"></svg>
-            <ul class="spending-pie-legend" id="card-pie-legend"></ul>
+            <table class="spending-pie-legend" id="card-pie-legend" aria-labelledby="card-pie-title">
+              <thead><tr><th scope="col" data-copy="account">Account</th><th scope="col" data-copy="amount">Amount</th><th scope="col" data-copy="spendingSharePercent">Share</th></tr></thead>
+              <tbody></tbody>
+            </table>
           </div>
         </figure>
       </div>
@@ -242,7 +246,20 @@
     </form>
   </dialog>
 
-  <dialog id="share-dialog"><form method="dialog"><div class="dialog-heading"><div><h2 id="share-title">Share summary</h2><p id="share-help">Only the period, balances, change, and chart are included. No descriptions or source filenames.</p></div><button type="button" class="icon-button close-dialog" aria-label="Close">×</button></div><div class="privacy-note"><strong id="summary-only">Summary (recommended)</strong><span id="share-local">Nothing is uploaded. Exports are created locally.</span></div><label><span id="report-language-label">Report language</span><select id="report-language"><option value="en">English</option><option value="zh">中文</option><option value="bi">Bilingual / 中英双语</option></select></label><canvas id="report-preview" aria-label="Export preview"></canvas><div class="dialog-actions split"><button id="export-csv" class="secondary" type="button">Export CSV</button><button id="export-png" class="primary" type="button">Export PNG</button></div></form></dialog>
+  <dialog id="share-dialog" aria-labelledby="share-title">
+    <form method="dialog">
+      <div class="dialog-heading"><div><h2 id="share-title" data-copy="shareTitle">Share summary</h2><p id="share-help"></p></div><button type="button" class="icon-button close-dialog" aria-label="Close">×</button></div>
+      <div class="privacy-note"><span data-copy="dataStaysLocal">Nothing is uploaded. Exports are created locally.</span></div>
+      <div class="share-options">
+        <label id="report-type-field" hidden><span data-copy="shareReportType">Report type</span><select id="report-type"><option value="spending" data-copy="shareSpending">Spending</option><option value="balance" data-copy="shareBalance">Balances</option></select></label>
+        <label><span data-copy="language">Report language</span><select id="report-language"><option value="en">English</option><option value="zh">中文</option><option value="bi">Bilingual / 中英双语</option></select></label>
+      </div>
+      <div class="share-preview" tabindex="0" role="region" aria-labelledby="report-preview-label"><canvas id="report-preview" role="img" aria-labelledby="report-preview-label"></canvas></div>
+      <span id="report-preview-label" class="sr-only" data-copy="sharePreview">Export preview</span>
+      <p id="share-error" class="form-error" role="alert"></p>
+      <div class="dialog-actions"><button id="export-csv" class="secondary" type="button" data-copy="exportCsv">Export CSV</button><button id="export-png" class="primary" type="button" data-copy="exportPng">Export PNG</button></div>
+    </form>
+  </dialog>
   <dialog id="clear-dialog"><form id="clear-form"><div class="dialog-heading"><div><h2 id="clear-title">Clear balance data</h2><p id="clear-help">This permanently removes balance observations stored in this browser. Account names will remain.</p></div><button type="button" class="icon-button close-dialog" aria-label="Close">×</button></div><label><span id="clear-scope-label">Data to clear</span><select id="clear-scope"></select></label><div class="warning-note" id="clear-warning">This cannot be undone. Export anything you want to keep before continuing.</div><p class="form-error" id="clear-error" role="alert"></p><div class="dialog-actions"><button type="button" class="secondary close-dialog">Cancel</button><button id="confirm-clear" class="danger" type="submit">Clear data</button></div></form></dialog>
   <dialog id="account-dialog"><form id="account-form">
     <div class="dialog-heading"><div><h2 id="account-title">Add account</h2><p id="account-help">Track a deposit account or credit card.</p></div><button type="button" class="icon-button close-dialog" aria-label="Close">×</button></div>

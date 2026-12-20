@@ -310,7 +310,8 @@ export function installCardSpending({ t, accountName, money, onChange }) {
     $('card-payments').textContent = rows.length ? money(summary.payments) : '—';
     $('card-credits').textContent = rows.length ? money(summary.statementCredits) : '—';
     $('card-review-count').textContent = String(summary.reviewCount);
-    const report = drawSpendingCharts(rows, range, names, { heading, accountSpending });
+    const spending = drawSpendingCharts(rows, range, names, { heading, accountSpending });
+    const { report } = spending;
     const averages = new Map(report.categoryAverages.map(({ key, average }) => [key, average]));
     const showAverages = Boolean(averages.size);
     const categoryList = $('card-categories');
@@ -344,5 +345,6 @@ export function installCardSpending({ t, accountName, money, onChange }) {
     }));
     $('card-categories-group').hidden = !summary.categories.length;
     renderRows();
+    return report.recordedMonths ? spending : null;
   };
 }

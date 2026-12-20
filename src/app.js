@@ -3,8 +3,8 @@ import { label } from './i18n.js';
 import { installInbox } from './inbox.js';
 import { installStorageControls } from './storage-ui.js';
 import { clearObservations, getLedger, saveAccounts, saveObservations } from './storage.js';
-import { summaryCsv, downloadText, drawReport } from './export.js';
 import { installCardSpending, installFinancialExport } from './financial-ui.js';
+import { installShare } from './share-ui.js';
 
 const checkingSynthetic = [
   { date: '2026-01-01', balance: 3200 }, { date: '2026-02-01', balance: 3450 },
@@ -26,6 +26,7 @@ let transactions = [];
 let selectedAccount = 'total';
 let selectedPeriod = '30D';
 let currentReport = null;
+let currentSpending = null;
 let returnToImportAfterAccount = false;
 let editingCard = null;
 let locale = 'en';
@@ -89,9 +90,9 @@ function populateAccountControls(){
 
 function translate() {
   document.documentElement.lang = locale === 'zh' ? 'zh-CN' : 'en';
-  const keys = { '#privacy-label':'privacy','#period-label':'reportingPeriod','#current-label':'currentBalance','#change-label':'balanceChange','#history-label':'balanceHistory','#empty-label':'noData','#share-title':'shareTitle','#share-help':'shareHelp','#summary-only':'summaryOnly','#share-local':'dataStaysLocal','#report-language-label':'language','#footer-privacy':'dataStaysLocal','#add-title':'addBalance' };
+  const keys = { '#privacy-label':'privacy','#period-label':'reportingPeriod','#current-label':'currentBalance','#change-label':'balanceChange','#history-label':'balanceHistory','#empty-label':'noData','#footer-privacy':'dataStaysLocal','#add-title':'addBalance' };
   for (const [selector, key] of Object.entries(keys)) $(selector).childNodes[0].nodeValue = label(key, locale);
-  $('#import-button').textContent = label('import', locale); $('#share-button').textContent = label('share', locale); $('#add-button').textContent = `+ ${label('addBalance', locale)}`; $('#empty-add').textContent = label('addBalance', locale); $('#export-csv').textContent = label('exportCsv', locale); $('#export-png').textContent = label('exportPng', locale);$('#clear-data-button').textContent=label('clearData',locale);$('#clear-title').textContent=label('clearTitle',locale);$('#clear-help').textContent=label('clearHelp',locale);$('#clear-scope-label').textContent=label('clearScope',locale);$('#clear-warning').textContent=label('clearWarning',locale);$('#confirm-clear').textContent=label('clearData',locale);
+  $('#import-button').textContent = label('import', locale); $('#share-button').textContent = label('share', locale); $('#add-button').textContent = `+ ${label('addBalance', locale)}`; $('#empty-add').textContent = label('addBalance', locale);$('#clear-data-button').textContent=label('clearData',locale);$('#clear-title').textContent=label('clearTitle',locale);$('#clear-help').textContent=label('clearHelp',locale);$('#clear-scope-label').textContent=label('clearScope',locale);$('#clear-warning').textContent=label('clearWarning',locale);$('#confirm-clear').textContent=label('clearData',locale);
   $('#view-label').textContent=label('accountView',locale);$('#add-account-label').textContent=label('account',locale);$('#new-account-button').textContent=`+ ${label('addAccount',locale)}`;$('#import-add-account').textContent=`+ ${label('addAccount',locale)}`;$('#account-help').textContent=label('accountHelp',locale);$('#account-name-label').textContent=label('accountName',locale);$('#account-type-label').textContent=label('accountType',locale);$('#maturity-label').textContent=label('maturityDate',locale);populateAccountControls();
   translateAccountForm();
   for (const node of document.querySelectorAll('[data-copy]')) node.textContent = label(node.dataset.copy, locale);
@@ -138,14 +139,14 @@ function render() {
   const reportStart = credit && visible[0]?.date > range.startDate ? visible[0].date : range.startDate;
   currentReport = calculateReport(visible, reportStart, range.endDate);
   if (currentReport) currentReport.requestedStart = range.startDate;
-  renderCards(accounts, transactions, range, selectedAccount);
+  currentSpending = renderCards(accounts, transactions, range, selectedAccount);
   $('#clear-data-button').hidden = spendingView();
   $('#edit-card').hidden = accountById(selectedAccount)?.type !== 'credit';
   $('#current-label').textContent = label(credit ? 'currentCardBalance' : 'currentBalance', locale);
   $('#empty-label').textContent = label(credit ? 'noCardBalance' : 'noData', locale);
   $('#empty-state').classList.toggle('card-empty', credit);
   $('#account-description').textContent = aggregateView() ? aggregateAccounts().map(accountName).join(' + ') : accountName(accountById(selectedAccount));
-  $('#share-button').disabled = !currentReport;
+  $('#share-button').disabled = !currentReport && !currentSpending;
   document.querySelectorAll('[data-preset]').forEach(button=>button.classList.toggle('active',button.dataset.preset===selectedPeriod));
   $('#requested-range').textContent = `${dateText(range.startDate)} — ${dateText(range.endDate)}`;
   $('#start-date').value=range.startDate; $('#end-date').value=range.endDate;
@@ -298,10 +299,6 @@ $('#apply-range').addEventListener('click', () => {
   selectedPeriod = 'CUSTOM';
   render();
 });
-function updatePreview(){if(currentReport)drawReport($('#report-preview'),currentReport,$('#report-language').value);}
-$('#share-button').addEventListener('click',()=>{updatePreview();$('#share-dialog').showModal();}); $('#report-language').addEventListener('change',updatePreview);
-$('#export-csv').addEventListener('click',()=>downloadText(`ledger-summary-${currentReport.ending.date}.csv`,summaryCsv(currentReport,$('#report-language').value),'text/csv;charset=utf-8'));
-$('#export-png').addEventListener('click',()=>{$('#report-preview').toBlob(blob=>{const link=document.createElement('a');link.href=URL.createObjectURL(blob);link.download=`ledger-summary-${currentReport.ending.date}.png`;link.click();setTimeout(()=>URL.revokeObjectURL(link.href),0);},'image/png');});
 $('#clear-data-button').addEventListener('click',()=>{$('#clear-scope').value=selectedAccount==='cards'?cardAccounts()[0].id:aggregateView()?'all':selectedAccount;$('#clear-dialog').showModal();});
 $('#clear-form').addEventListener('submit', async event => {
   event.preventDefault();
@@ -373,6 +370,7 @@ const renderCards = installCardSpending({ t: translateLabel, accountName, money:
 $('#card-import').addEventListener('click', () => $('#import-button').click());
 $('#recover-card-categories').addEventListener('click', inbox.openCategoryRecovery);
 installFinancialExport(translateLabel);
+installShare({ t: translateLabel, getReports: () => ({ balance: currentReport, spending: currentSpending }) });
 translate();
 await installStorageControls({
   t: translateLabel, defaultAccounts, demoObservations: [...checkingSynthetic, ...savingsSynthetic],

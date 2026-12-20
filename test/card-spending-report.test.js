@@ -89,30 +89,45 @@ test('diverging stacks scale to category totals and grow taller for dense months
   assert.ok(layout.height > spendingStacks([january]).height);
 });
 
-test('spending PNG draws generic card labels and both directions of net spending', () => {
+test('spending PNG aligns amounts and percentages and draws generic cards and bilingual months', () => {
   const report = cardSpendingReport([
     row('2026-01-09', 'private-account-one', 'purchase', 3400),
     row('2026-01-10', 'private-account-two', 'purchase', 8200),
     row('2026-02-19', 'private-account-one', 'refund', -7600, 'shopping')
   ], period);
   const labels = [];
+  const positions = new Map();
   const textColors = new Set();
   const fills = new Set();
   const colors = { background: '#121212', ink: '#ffffff', muted: '#cccccc', line: '#777777', positive: '#71e3ac', negative: '#ff8273' };
   const categoryColor = key => ({ groceries: '#3464ec', shopping: '#eb328e' })[key];
   const ctx = {
     scale() {}, beginPath() {}, arc() {}, stroke() {}, fill() { fills.add(this.fillStyle); }, fillRect() { fills.add(this.fillStyle); },
-    fillText(value) { labels.push(value); textColors.add(this.fillStyle); }
+    fillText(value, x, y) {
+      labels.push(value);
+      positions.set(value, { x, y, align: this.textAlign });
+      textColors.add(this.fillStyle);
+    }
   };
   const canvas = { getContext: () => ctx };
   drawSpendingPng(canvas, {
     report, range: period, colors, categoryColor, byCategory: [{ amount: 116, label: 'Groceries', color: categoryColor('groceries') }],
     byCard: [{ amount: 34, label: 'Card 1', color: '#053569' }, { amount: 82, label: 'Card 2', color: '#943600' }],
     monthFormatter: new Intl.DateTimeFormat('en-US', { month: 'short', year: 'numeric', timeZone: 'UTC' }),
+    secondaryMonthFormatter: new Intl.DateTimeFormat('zh-CN', { month: 'short', year: 'numeric', timeZone: 'UTC' }),
     t: value => value, money: value => `$${value.toFixed(2)}`
   });
   assert.equal(canvas.width, 1200);
   assert.ok(labels.includes('Card 1') && labels.includes('Card 2'));
+  const amounts = ['$34.00', '$82.00'].map(value => positions.get(value));
+  const shares = ['29.3%', '70.7%'].map(value => positions.get(value));
+  assert.equal(amounts[0].x, amounts[1].x);
+  assert.equal(shares[0].x, shares[1].x);
+  assert.ok(amounts[0].x < shares[0].x);
+  assert.deepEqual(amounts.map(({ y }) => y), shares.map(({ y }) => y));
+  assert.ok([...amounts, ...shares].every(({ align }) => align === 'right'));
+  assert.equal(positions.get('Jan 2026').x, positions.get('2026年1月').x);
+  assert.ok(positions.get('Jan 2026').y < positions.get('2026年1月').y);
   assert.ok(labels.includes('$116.00') && labels.includes('$-76.00'));
   assert.ok(labels.includes('spendingCategoryAverageTitle') && labels.includes('$58.00') && labels.includes('$-38.00'));
   assert.ok(labels.every(value => !value.includes('private-account')));

@@ -1,6 +1,6 @@
 import { spendingCategories } from './card-categories.js';
 import { cardSpendingReport, displaySpendingMonth, spendingStacks } from './card-spending-report.js';
-import { downloadPng } from './export.js';
+import { label } from './i18n.js';
 import { drawSpendingPng } from './spending-png.js';
 
 const $ = id => document.getElementById(id);
@@ -61,7 +61,7 @@ function pie(drawing, legend, series, money, chooseCategory) {
   const percent = new Intl.NumberFormat(document.documentElement.lang, { style: 'percent', maximumFractionDigits: 1 });
   let offset = 0;
   drawing.replaceChildren();
-  legend.replaceChildren(...series.map(item => {
+  legend.tBodies[0].replaceChildren(...series.map(item => {
     const share = item.amount / total;
     const color = tokenColor(item.token);
     drawing.append(shape('circle', {
@@ -70,8 +70,12 @@ function pie(drawing, legend, series, money, chooseCategory) {
       'stroke-dashoffset': -offset, transform: 'rotate(-90 60 60)'
     }));
     offset += share * 100;
-    const li = document.createElement('li');
+    const row = document.createElement('tr');
+    const name = row.insertCell();
+    const amount = row.insertCell();
+    const percentage = row.insertCell();
     const entry = document.createElement(chooseCategory ? 'button' : 'div');
+    entry.className = 'spending-pie-entry';
     if (chooseCategory) {
       entry.type = 'button';
       entry.dataset.category = item.key;
@@ -80,13 +84,13 @@ function pie(drawing, legend, series, money, chooseCategory) {
     }
     const title = document.createElement('span');
     const value = document.createElement('strong');
-    const proportion = document.createElement('small');
     title.textContent = item.label;
     value.textContent = money(item.amount);
-    proportion.textContent = percent.format(share);
-    entry.append(colorSwatch(color), title, value, proportion);
-    li.append(entry);
-    return li;
+    percentage.textContent = percent.format(share);
+    entry.append(colorSwatch(color), title);
+    name.append(entry);
+    amount.append(value);
+    return row;
   }));
 }
 
@@ -160,42 +164,37 @@ function monthlyDetails(month, formatter, money, t) {
   }));
 }
 
+function spendingMonthFormatter(locale) {
+  return new Intl.DateTimeFormat(locale, { month: 'short', year: 'numeric', timeZone: 'UTC' });
+}
+
+export function drawSpendingShare(canvas, { report, range, byCategory, byCard, stacks, heading, accountSpending, sourcePieTitle }, language) {
+  const style = getComputedStyle(document.documentElement);
+  const read = token => style.getPropertyValue(token).trim();
+  const colors = {
+    background: read('--bg'), ink: read('--text'), muted: read('--muted'), line: read('--line'),
+    positive: read('--positive'), negative: read('--negative')
+  };
+  const color = token => read(token) || colors.muted;
+  const locale = language === 'zh' ? 'zh-CN' : 'en-US';
+  const currency = new Intl.NumberFormat(locale, { style: 'currency', currency: 'USD' });
+  const t = key => label(key, language);
+  const publicSource = t(accountSpending ? 'spendingAnonymousAccount' : 'spendingAnonymousCard');
+  drawSpendingPng(canvas, {
+    report, range, money: currency.format, t, stacks, heading, sourcePieTitle, colors,
+    monthFormatter: spendingMonthFormatter(locale),
+    secondaryMonthFormatter: language === 'bi' ? spendingMonthFormatter('zh-CN') : undefined,
+    categoryColor: key => color(categoryToken(key)),
+    byCategory: byCategory.map(({ key, amount, token }) => ({ amount, label: t(key), color: color(token) })),
+    byCard: byCard.map(({ amount, token, number }) => ({
+      amount, color: color(token), label: publicSource.replaceAll('{count}', number)
+    }))
+  });
+}
+
 export function installSpendingCharts({ t, money, chooseCategory }) {
-  let current;
-  let exporting = false;
   let selectedMonth;
   const tooltip = installMonthlyTooltip(t, money);
-  const download = $('card-spending-png');
-  download.addEventListener('click', async () => {
-    if (exporting || !current?.report.recordedMonths) return;
-    const { report, range, byCategory, byCard, monthFormatter, stacks, heading, sourcePieTitle } = current;
-    download.disabled = true;
-    exporting = true;
-    $('card-spending-png-error').textContent = '';
-    try {
-      const canvas = document.createElement('canvas');
-      const style = getComputedStyle(document.documentElement);
-      const read = token => style.getPropertyValue(token).trim();
-      const colors = {
-        background: read('--bg'), ink: read('--text'), muted: read('--muted'), line: read('--line'),
-        positive: read('--positive'), negative: read('--negative')
-      };
-      const color = token => read(token) || colors.muted;
-      drawSpendingPng(canvas, {
-        report, range, monthFormatter, money, t, stacks, heading, sourcePieTitle, colors,
-        categoryColor: key => color(categoryToken(key)),
-        byCategory: byCategory.map(item => ({ ...item, color: color(item.token) })),
-        byCard: byCard.map(item => ({ amount: item.amount, color: color(item.token), label: item.publicLabel }))
-      });
-      await downloadPng(canvas, `ledger-${heading === 'cardSpending' ? 'card-' : ''}spending-${range.endDate}.png`);
-    } catch {
-      $('card-spending-png-error').textContent = t('spendingPngError');
-    } finally {
-      exporting = false;
-      download.disabled = !current?.report.recordedMonths;
-    }
-  });
-
   return (rows, range, names, { heading, accountSpending }) => {
     tooltip.hide();
     const report = cardSpendingReport(rows, range);
@@ -204,13 +203,11 @@ export function installSpendingCharts({ t, money, chooseCategory }) {
     const byCategory = report.categoryCharges.map(item => ({ ...item, label: t(item.key), token: categoryToken(item.key) }));
     const byCard = names.size > 1 ? report.cardCharges.map(item => {
       const position = keys.indexOf(item.key);
-      return { ...item, label: names.get(item.key), token: categoryToken(spendingCategories[position % spendingCategories.length]),
-        publicLabel: t(accountSpending ? 'spendingAnonymousAccount' : 'spendingAnonymousCard').replaceAll('{count}', position + 1) };
+      return { ...item, label: names.get(item.key), token: categoryToken(spendingCategories[position % spendingCategories.length]), number: position + 1 };
     }) : [];
-    const monthFormatter = new Intl.DateTimeFormat(document.documentElement.lang, { month: 'short', year: 'numeric', timeZone: 'UTC' });
+    const monthFormatter = spendingMonthFormatter(document.documentElement.lang);
     const sourcePieTitle = accountSpending ? 'spendingAccountPie' : 'spendingCardPie';
     $('card-pie-title').textContent = t(sourcePieTitle);
-    current = { report, range, byCategory, byCard, monthFormatter, stacks, heading, sourcePieTitle };
 
     const average = $('card-monthly-average');
     average.textContent = report.average === null ? '—' : money(report.average);
@@ -223,8 +220,6 @@ export function installSpendingCharts({ t, money, chooseCategory }) {
     if (byCard.length) pie($('card-pie'), $('card-pie-legend'), byCard, money);
     $('card-monthly-section').hidden = !report.recordedMonths;
     $('card-chart-empty').hidden = Boolean(report.recordedMonths);
-    download.disabled = exporting || !report.recordedMonths;
-    $('card-spending-png-error').textContent = '';
     const previous = stacks.bars.find(month => month.start === selectedMonth && month.net !== null);
     selectedMonth = previous?.start;
     monthlyDetails(previous, monthFormatter, money, t);
@@ -239,6 +234,6 @@ export function installSpendingCharts({ t, money, chooseCategory }) {
         monthlyDetails(selectedMonth ? month : undefined, monthFormatter, money, t);
       });
     }
-    return report;
+    return { report, range, byCategory, byCard, stacks, heading, accountSpending, sourcePieTitle };
   };
 }

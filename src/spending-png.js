@@ -12,10 +12,22 @@ function dot(ctx, x, y, color) {
   ctx.fill();
 }
 
-function drawPie(ctx, series, heading, x, y, availableWidth, money, percent, ink) {
-  ctx.fillStyle = ink;
+function drawPie(ctx, series, heading, nameColumn, x, y, availableWidth, { money, percent, t, colors }) {
+  const nameLeft = x + 178;
+  const percentRight = x + availableWidth - 8;
+  const amountRight = percentRight - 82;
+  const amountWidth = 124;
+  const nameWidth = amountRight - amountWidth - nameLeft - 12;
+  ctx.fillStyle = colors.ink;
   ctx.font = `600 ${font(22)}`;
   ctx.fillText(heading, x, y, availableWidth);
+  ctx.fillStyle = colors.muted;
+  ctx.font = `600 ${font(13)}`;
+  ctx.fillText(t(nameColumn), nameLeft, y + 34, nameWidth);
+  ctx.textAlign = 'right';
+  ctx.fillText(t('amount'), amountRight, y + 34, amountWidth);
+  ctx.fillText(t('spendingSharePercent'), percentRight, y + 34, 72);
+  ctx.textAlign = 'left';
   const total = series.reduce((sum, { amount }) => sum + amount, 0);
   let angle = -Math.PI / 2;
   for (const [index, item] of series.entries()) {
@@ -26,27 +38,30 @@ function drawPie(ctx, series, heading, x, y, availableWidth, money, percent, ink
     ctx.arc(x + 75, y + 108, 55, angle, next);
     ctx.stroke();
     angle = next;
-    const line = y + 36 + index * 23;
+    const line = y + 58 + index * 23;
     dot(ctx, x + 158, line, item.color);
-    ctx.fillStyle = ink;
+    ctx.fillStyle = colors.ink;
     ctx.font = font(15);
-    ctx.fillText(item.label, x + 178, line, availableWidth - 340);
+    ctx.fillText(item.label, nameLeft, line, nameWidth);
     ctx.textAlign = 'right';
-    ctx.fillText(`${money(item.amount)}  ·  ${percent.format(item.amount / total)}`, x + availableWidth - 8, line, 151);
+    ctx.fillText(money(item.amount), amountRight, line, amountWidth);
+    ctx.fillStyle = colors.muted;
+    ctx.fillText(percent.format(item.amount / total), percentRight, line, 72);
     ctx.textAlign = 'left';
   }
 }
 
-export function drawSpendingPng(canvas, { report, range, byCategory, byCard, monthFormatter, money, t, colors, categoryColor,
+export function drawSpendingPng(canvas, { report, range, byCategory, byCard, monthFormatter, secondaryMonthFormatter, money, t, colors, categoryColor,
   stacks = spendingStacks(report.months), heading = 'cardSpending', sourcePieTitle = 'spendingCardPie' }) {
   const monthsPerRow = Math.min(10, report.months.length);
   const rows = Math.ceil(report.months.length / monthsPerRow);
-  const pieHeight = byCategory.length ? Math.max(220, 66 + Math.max(byCategory.length, byCard.length) * 23) : 0;
+  const pieHeight = byCategory.length ? Math.max(220, 88 + Math.max(byCategory.length, byCard.length) * 23) : 0;
   const top = 258 + pieHeight;
   const legendColumns = 5;
   const legendRows = Math.ceil(stacks.categories.length / legendColumns);
   const barsTop = top + 78 + legendRows * 23;
-  const rowHeight = stacks.height + 64;
+  const monthLabelHeight = secondaryMonthFormatter ? 17 : 0;
+  const rowHeight = stacks.height + 64 + monthLabelHeight;
   const averagesTop = barsTop + rows * rowHeight + 12;
   const averageRows = Math.ceil(report.categoryAverages.length / 2);
   const height = averagesTop + (averageRows ? 55 + 24 * averageRows : 0) + padding;
@@ -74,8 +89,9 @@ export function drawSpendingPng(canvas, { report, range, byCategory, byCard, mon
   if (byCategory.length) {
     const percent = new Intl.NumberFormat(monthFormatter.resolvedOptions().locale, { style: 'percent', maximumFractionDigits: 1 });
     const column = byCard.length ? (pageWidth - 36) / 2 : pageWidth;
-    drawPie(ctx, byCategory, t('spendingCategoryPie'), padding, 222, column, money, percent, colors.ink);
-    if (byCard.length) drawPie(ctx, byCard, t(sourcePieTitle), padding + column + 36, 222, column, money, percent, colors.ink);
+    const pieOptions = { money, percent, t, colors };
+    drawPie(ctx, byCategory, t('spendingCategoryPie'), 'spendingCategory', padding, 222, column, pieOptions);
+    if (byCard.length) drawPie(ctx, byCard, t(sourcePieTitle), 'account', padding + column + 36, 222, column, pieOptions);
     ctx.fillStyle = colors.muted;
     ctx.font = font(14);
     ctx.fillText(t('spendingPieBasis'), padding, top - 35, pageWidth);
@@ -114,8 +130,11 @@ export function drawSpendingPng(canvas, { report, range, byCategory, byCard, mon
     ctx.font = font(12);
     ctx.fillStyle = colors.muted;
     ctx.fillText(displaySpendingMonth(month, monthFormatter), x + slot / 2, y + stacks.height + 19, slot - 8);
+    if (secondaryMonthFormatter) {
+      ctx.fillText(displaySpendingMonth(month, secondaryMonthFormatter), x + slot / 2, y + stacks.height + 19 + monthLabelHeight, slot - 8);
+    }
     ctx.fillStyle = month.net > 0 ? colors.positive : month.net < 0 ? colors.negative : colors.muted;
-    ctx.fillText(month.net === null ? t('spendingNoData') : money(month.net), x + slot / 2, y + stacks.height + 39, slot - 8);
+    ctx.fillText(month.net === null ? t('spendingNoData') : money(month.net), x + slot / 2, y + stacks.height + 39 + monthLabelHeight, slot - 8);
     ctx.textAlign = 'left';
   });
 
