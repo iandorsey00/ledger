@@ -65,11 +65,19 @@
       <div class="chart-heading transaction-heading">
         <h3 data-copy="cardTransactions">Transactions</h3>
         <div class="card-review-controls">
-          <label class="review-filter"><input id="review-only" type="checkbox"><span data-copy="showReviewOnly">Needs review only</span></label>
-          <label class="review-filter"><input id="uncategorized-only" type="checkbox"><span data-copy="showUncategorizedOnly">Uncategorized only</span></label>
           <button id="recheck-card-categories" class="secondary" type="button" data-copy="recheckCardCategories">Recheck categories</button>
           <button id="recover-card-categories" class="secondary" type="button" data-copy="recoverCardCategories">Recover CSV categories</button>
         </div>
+      </div>
+      <div class="card-transaction-filters">
+        <label><span data-copy="cardSearchTransactions">Search transactions</span><input id="card-transaction-search" type="search" autocomplete="off"></label>
+        <label><span data-copy="cardFilterCategory">Filter by category</span><select id="card-category-filter"><option value="all" data-copy="allCardCategories">All categories</option></select></label>
+      </div>
+      <div class="card-bulk-controls" id="card-bulk-controls" hidden>
+        <span id="card-selection-count" class="muted" role="status"></span>
+        <button id="card-select-matches" class="quiet" type="button"></button>
+        <button id="card-clear-selection" class="quiet" type="button" data-copy="cardClearSelection">Clear selection</button>
+        <button id="card-bulk-category" class="secondary" type="button" data-copy="cardSetCategory">Set category</button>
       </div>
       <p class="muted" id="card-recheck-status" role="status"></p>
       <p id="card-error" class="form-error" role="alert"></p>
@@ -77,6 +85,7 @@
       <div id="card-table" class="transaction-table" tabindex="0" aria-labelledby="card-spending-heading" hidden>
         <table>
           <thead><tr>
+            <th scope="col" class="table-check"><label><input id="card-select-page" type="checkbox"><span class="sr-only" data-copy="cardSelectPage">Select transactions on this page</span></label></th>
             <th scope="col" data-copy="date">Date</th><th scope="col" data-copy="account">Account</th><th scope="col" data-copy="description">Description</th>
             <th scope="col" class="number-cell" data-copy="amount">Amount</th><th scope="col" data-copy="transactionKind">Kind</th><th scope="col" data-copy="spendingCategory">Category</th>
           </tr></thead>
@@ -92,6 +101,20 @@
   </main>
 
   <footer><span>家计 Ledger</span><span id="footer-privacy">Nothing is uploaded. Exports are created locally.</span></footer>
+
+  <dialog id="category-picker" aria-labelledby="category-picker-title" aria-describedby="category-picker-scope">
+    <form id="category-picker-form">
+      <div class="dialog-heading">
+        <div><h2 id="category-picker-title" data-copy="cardSetCategory">Set category</h2><p id="category-picker-scope"></p></div>
+        <button id="category-picker-close" class="icon-button" type="button" aria-label="Close">×</button>
+      </div>
+      <label><span data-copy="cardSearchCategories">Search categories</span><input id="category-picker-search" type="search" autocomplete="off"></label>
+      <div id="category-picker-options" class="category-picker-options" role="group" aria-labelledby="category-picker-title"></div>
+      <p id="category-picker-empty" class="muted" role="status" data-copy="noMatchingCardCategories" hidden>No categories match your search.</p>
+      <p id="category-picker-error" class="form-error" role="alert"></p>
+      <div class="dialog-actions"><button id="category-picker-apply" class="primary" type="submit" data-copy="cardApplyCategory">Apply category</button></div>
+    </form>
+  </dialog>
 
   <dialog id="category-groups-dialog" aria-labelledby="category-groups-title">
     <div class="category-groups-content">

@@ -1,8 +1,9 @@
 import { financialSnapshot } from './adviser.js';
 import { spendingCategories, summarizeCardSpending, transactionKinds, validCardKind } from './cards.js';
-import { isSpending, recheckCardTransaction } from './card-categories.js';
+import { assignCardCategories, isSpending, normalizeCategoryText, recheckCardTransaction } from './card-categories.js';
 import { buildCategoryLookup } from './card-category-groups.js';
 import { installCategoryGroups } from './card-category-ui.js';
+import { installCardCategoryPicker } from './card-category-picker.js';
 import { validDate } from './domain.js';
 import { downloadText } from './export.js';
 import { getLedger, updateLedger } from './storage.js';
@@ -57,28 +58,73 @@ export function installFinancialExport(t) {
 
 export function installCardSpending({ t, accountName, money, onChange }) {
   let rows = [];
+  let filtered = [];
+  let visible = [];
   let names = new Map();
   let periodKey;
   let selectedRange;
   let page = 0;
   let saving = false;
+  const selected = new Set();
+  const search = $('card-transaction-search');
+  const filter = $('card-category-filter');
+  const chooseCategory = installCardCategoryPicker({ t, async apply(ids, category) {
+    let changed = 0;
+    await updateLedger(state => {
+      changed = assignCardCategories(state.transactions, ids, category);
+      return changed > 0;
+    });
+    for (const id of ids) selected.delete(id);
+    if (changed) onChange();
+    else syncSelection();
+    $('card-recheck-status').textContent = changed ? t('cardRecheckResult').replaceAll('{count}', changed) : t('noBulkCategoryChanges');
+  } });
   const showCategoryGroups = installCategoryGroups({ t, money, onChange });
   $('open-category-groups').addEventListener('click', () => showCategoryGroups(names, selectedRange));
 
+  function syncSelection() {
+    const pageRows = visible.filter(row => isSpending(row.kind));
+    const pageSelected = pageRows.filter(row => selected.has(row.id)).length;
+    const pageToggle = $('card-select-page');
+    pageToggle.checked = Boolean(pageRows.length && pageSelected === pageRows.length);
+    pageToggle.indeterminate = pageSelected > 0 && pageSelected < pageRows.length;
+    pageToggle.disabled = saving || !pageRows.length;
+    for (const input of $('card-rows').querySelectorAll('[data-transaction-id]')) {
+      input.checked = selected.has(input.dataset.transactionId);
+      input.closest('tr').classList.toggle('transaction-selected', input.checked);
+    }
+    const matches = filtered.filter(row => isSpending(row.kind)).length;
+    $('card-bulk-controls').hidden = !matches;
+    $('card-select-matches').textContent = t(matches === 1 ? 'cardSelectMatch' : 'cardSelectMatches').replaceAll('{count}', matches);
+    $('card-select-matches').disabled = saving || !matches || matches === selected.size;
+    $('card-clear-selection').disabled = saving || !selected.size;
+    $('card-bulk-category').disabled = saving || !selected.size;
+    $('card-selection-count').textContent = t('cardSelectionCount').replaceAll('{count}', selected.size);
+  }
+
   function renderRows(focusId) {
-    const reviewOnly = $('review-only').checked;
-    const uncategorizedOnly = $('uncategorized-only').checked;
-    const filtered = reviewOnly ? rows.filter(row => row.kind === 'needsReview')
-      : uncategorizedOnly ? rows.filter(row => isSpending(row.kind) && row.category === 'uncategorized') : rows;
+    const terms = normalizeCategoryText(search.value).split(' ').filter(Boolean);
+    filtered = rows.filter(row => {
+      if (filter.value === 'needsReview' && row.kind !== 'needsReview') return false;
+      if (filter.value !== 'all' && filter.value !== 'needsReview' && (!isSpending(row.kind) || row.category !== filter.value)) return false;
+      if (!terms.length) return true;
+      const searchable = normalizeCategoryText(`${row.description} ${row.sourceCategory ?? ''} ${names.get(row.accountId)}`);
+      return terms.every(term => searchable.includes(term));
+    });
+    if (selected.size) {
+      const eligible = new Set(filtered.filter(row => isSpending(row.kind)).map(row => row.id));
+      for (const id of selected) if (!eligible.has(id)) selected.delete(id);
+    }
     page = Math.min(page, Math.max(0, Math.ceil(filtered.length / pageSize) - 1));
     const start = page * pageSize;
+    visible = filtered.slice(start, start + pageSize);
     const fragment = document.createDocumentFragment();
-    function select(row, field, options, label) {
+    function kindSelect(row, label) {
       const node = document.createElement('select');
-      node.id = `${row.id}-${field}`;
+      node.id = `${row.id}-kind`;
       node.setAttribute('aria-label', `${t(label)} · ${row.date} · ${row.description || money(row.amount / 100)}`);
-      for (const option of options) node.add(new Option(t(option), option));
-      node.value = row[field];
+      for (const option of transactionKinds.filter(value => validCardKind(value, row.amount))) node.add(new Option(t(option), option));
+      node.value = row.kind;
       node.disabled = saving;
       node.addEventListener('change', async () => {
         if (saving) return;
@@ -90,13 +136,14 @@ export function installCardSpending({ t, accountName, money, onChange }) {
           await updateLedger(state => {
             const record = state.transactions.find(item => item.id === row.id);
             if (!record) throw new Error('Missing transaction');
-            if (record[field] === value) return false;
-            record[field] = value;
-            if (field === 'kind' && value === 'cardFee') record.category = 'fees';
-            if (field === 'kind' && value === 'cardInterest') record.category = 'interest';
+            if (record.kind === value) return false;
+            record.kind = value;
+            if (value === 'cardFee') record.category = 'fees';
+            if (value === 'cardInterest') record.category = 'interest';
             record.edited = true;
             return true;
           });
+          selected.delete(row.id);
           onChange();
         } catch {
           $('card-error').textContent = t('storageError');
@@ -108,15 +155,36 @@ export function installCardSpending({ t, accountName, money, onChange }) {
       return node;
     }
 
-    for (const row of filtered.slice(start, start + pageSize)) {
+    for (const row of visible) {
       const tr = document.createElement('tr');
-      const kind = select(row, 'kind', transactionKinds.filter(value => validCardKind(value, row.amount)), 'transactionKind');
-      const category = select(row, 'category', spendingCategories, 'spendingCategory');
-      category.disabled ||= !isSpending(row.kind);
-      const values = [row.date, names.get(row.accountId), row.description || '—', money(row.amount / 100), kind, category];
+      const allowed = isSpending(row.kind);
+      const pick = document.createElement('input');
+      pick.type = 'checkbox';
+      pick.dataset.transactionId = row.id;
+      pick.disabled = saving || !allowed;
+      pick.setAttribute('aria-label', `${t('cardSelectTransaction')} · ${row.date} · ${row.description || money(row.amount / 100)}`);
+      pick.addEventListener('change', () => {
+        if (pick.checked) selected.add(row.id);
+        else selected.delete(row.id);
+        syncSelection();
+      });
+      let category = '—';
+      if (allowed) {
+        category = document.createElement('button');
+        category.id = `${row.id}-category`;
+        category.type = 'button';
+        category.className = 'card-category-chip';
+        category.dataset.uncategorized = String(row.category === 'uncategorized');
+        category.textContent = t(row.category);
+        category.setAttribute('aria-label', `${t('spendingCategory')} · ${t(row.category)} · ${row.description || row.date}`);
+        category.disabled = saving;
+        category.addEventListener('click', () => chooseCategory([row], category.id, row.category));
+      }
+      const values = [pick, row.date, names.get(row.accountId), row.description || '—', money(row.amount / 100), kindSelect(row, 'transactionKind'), category];
       values.forEach((value, index) => {
         const cell = tr.insertCell();
-        if (index === 3) cell.className = 'number-cell';
+        if (index === 0) cell.className = 'table-check';
+        if (index === 4) cell.className = 'number-cell';
         cell.append(value);
       });
       fragment.append(tr);
@@ -124,22 +192,40 @@ export function installCardSpending({ t, accountName, money, onChange }) {
     $('card-rows').replaceChildren(fragment);
     $('card-table').hidden = !filtered.length;
     $('card-no-rows').hidden = Boolean(filtered.length);
-    $('card-no-rows').textContent = t(reviewOnly ? 'cardNoReview' : uncategorizedOnly ? 'cardNoUncategorized' : 'noCardTransactions');
+    $('card-no-rows').textContent = t(terms.length || filter.value !== 'all' ? 'noMatchingCardTransactions' : 'noCardTransactions');
     $('recheck-card-categories').disabled = saving || !rows.some(row => !row.edited);
     $('card-pagination').hidden = filtered.length <= pageSize;
     $('card-previous').disabled = !start || saving;
     $('card-next').disabled = start + pageSize >= filtered.length || saving;
     $('card-page').textContent = `${start + 1}–${Math.min(start + pageSize, filtered.length)} / ${filtered.length}`;
+    for (const button of $('card-categories').querySelectorAll('[data-category]')) {
+      button.setAttribute('aria-pressed', String(button.dataset.category === filter.value));
+    }
+    syncSelection();
     if (focusId) $(focusId)?.focus();
   }
 
-  for (const [id, other] of [['review-only', 'uncategorized-only'], ['uncategorized-only', 'review-only']]) {
-    $(id).addEventListener('change', () => {
-      if ($(id).checked) $(other).checked = false;
-      page = 0;
-      renderRows();
-    });
+  function resetSelectionForFilter() {
+    selected.clear();
+    page = 0;
+    $('card-recheck-status').textContent = '';
+    renderRows();
   }
+  search.addEventListener('input', resetSelectionForFilter);
+  filter.addEventListener('change', resetSelectionForFilter);
+  $('card-select-page').addEventListener('change', event => {
+    for (const row of visible.filter(row => isSpending(row.kind))) {
+      if (event.target.checked) selected.add(row.id);
+      else selected.delete(row.id);
+    }
+    syncSelection();
+  });
+  $('card-select-matches').addEventListener('click', () => {
+    for (const row of filtered.filter(row => isSpending(row.kind))) selected.add(row.id);
+    syncSelection();
+  });
+  $('card-clear-selection').addEventListener('click', () => { selected.clear(); syncSelection(); });
+  $('card-bulk-category').addEventListener('click', () => chooseCategory(filtered.filter(row => selected.has(row.id)), 'card-bulk-category'));
   $('card-previous').addEventListener('click', () => { page -= 1; renderRows(); });
   $('card-next').addEventListener('click', () => { page += 1; renderRows(); });
   $('recheck-card-categories').addEventListener('click', async () => {
@@ -174,7 +260,11 @@ export function installCardSpending({ t, accountName, money, onChange }) {
   return (accounts, transactions, range, selection) => {
     const cards = accounts.filter(account => account.type === 'credit' && (selection === 'cards' || account.id === selection));
     $('card-panel').hidden = !cards.length;
-    if (!cards.length) return;
+    if (!cards.length) {
+      periodKey = undefined;
+      selected.clear();
+      return;
+    }
     selectedRange = range;
     names = new Map(cards.map(account => [account.id, accountName(account)]));
     rows = transactions.filter(row => names.has(row.accountId) && row.date >= range.startDate && row.date <= range.endDate)
@@ -183,10 +273,17 @@ export function installCardSpending({ t, accountName, money, onChange }) {
     if (periodKey !== key) {
       periodKey = key;
       page = 0;
+      selected.clear();
       $('card-error').textContent = '';
       $('card-recheck-status').textContent = '';
     }
     const summary = summarizeCardSpending(rows);
+    const currentFilter = filter.value || 'all';
+    const categories = spendingCategories.filter(category => category !== 'uncategorized')
+      .sort((a, b) => t(a).localeCompare(t(b)));
+    filter.replaceChildren(new Option(t('allCardCategories'), 'all'), new Option(t('uncategorized'), 'uncategorized'),
+      new Option(t('needsReview'), 'needsReview'), ...categories.map(category => new Option(t(category), category)));
+    filter.value = currentFilter;
     $('card-net').textContent = rows.length ? money(summary.netSpending) : '—';
     $('card-refunds').textContent = rows.length ? money(summary.refunds) : '—';
     $('card-payments').textContent = rows.length ? money(summary.payments) : '—';
@@ -194,11 +291,21 @@ export function installCardSpending({ t, accountName, money, onChange }) {
     $('card-review-count').textContent = String(summary.reviewCount);
     $('card-categories').replaceChildren(...summary.categories.map(({ category, amount }) => {
       const item = document.createElement('li');
+      const action = document.createElement('button');
       const name = document.createElement('span');
       const total = document.createElement('strong');
+      action.type = 'button';
+      action.dataset.category = category;
+      action.setAttribute('aria-controls', 'card-rows');
+      action.addEventListener('click', () => {
+        filter.value = filter.value === category ? 'all' : category;
+        resetSelectionForFilter();
+        filter.focus();
+      });
       name.textContent = t(category);
       total.textContent = money(amount);
-      item.append(name, total);
+      action.append(name, total);
+      item.append(action);
       return item;
     }));
     $('card-categories-group').hidden = !summary.categories.length;

@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { financialSnapshot } from '../src/adviser.js';
-import { classifyCardTransaction, recheckCardTransaction } from '../src/card-categories.js';
+import { assignCardCategories, classifyCardTransaction, recheckCardTransaction } from '../src/card-categories.js';
 import { buildCategoryLookup, cardCategoryGroups, categorizeCardGroup, saveCategoryRule } from '../src/card-category-groups.js';
 import { summarizeCardSpending } from '../src/cards.js';
 import { combineDepositObservations } from '../src/domain.js';
@@ -19,6 +19,30 @@ const importedAt = '2026-02-01T00:00:00Z';
 const encode = text => new TextEncoder().encode(text);
 const statement = async (rows, id = card.id) => ({
   ...await readStatement(encode([header, ...rows].join('\n')), []), accountId: id, sign: 'negative'
+});
+
+test('bulk category edits only change selected spending and preserve manual edits during recheck', () => {
+  const rows = [
+    { id: 'gym', kind: 'purchase', category: 'uncategorized', amount: 2499, description: 'Gym' },
+    { id: 'refund', kind: 'refund', category: 'otherSpending', amount: -200, description: 'Gym refund' },
+    { id: 'pay', kind: 'payment', category: 'uncategorized', amount: -70000, description: 'Payment' },
+    { id: 'outside', kind: 'purchase', category: 'uncategorized', amount: 500, description: 'Outside selection' }
+  ];
+  const ids = new Set(['gym', 'refund', 'pay']);
+  assert.equal(assignCardCategories(rows, ids, 'health'), 2);
+  assert.deepEqual(rows.map(row => row.category), ['health', 'health', 'uncategorized', 'uncategorized']);
+  assert.deepEqual(rows.map(row => row.amount), [2499, -200, -70000, 500]);
+  assert.equal(rows[1].kind, 'refund');
+  assert.equal(rows[2].edited, undefined);
+  assert.equal(recheckCardTransaction(rows[0]), rows[0]);
+  assert.equal(assignCardCategories(rows, ids, 'health'), 0);
+});
+
+test('merchant grouping ignores a phone and changing processor reference at the end of a description', () => {
+  const descriptions = ['Example Fitness 202-555-0101 XX00000123', 'EXAMPLE FITNESS 202-555-0101 XX00000456', 'Another fitness 202-555-0101 XX00000789'];
+  const rows = descriptions.map((description, index) => ({ id: String(index), description, accountId: card.id, kind: 'purchase', category: 'uncategorized', amount: 500 }));
+  const groups = cardCategoryGroups(rows, 'merchant');
+  assert.deepEqual(groups.map(group => [group.name, group.ids.length]), [['Example Fitness', 2], ['Another fitness', 1]]);
 });
 
 test('card CSV retries and overlapping exports ignore duplicate rows', async () => {

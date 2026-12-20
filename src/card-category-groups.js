@@ -8,6 +8,7 @@ const unassigned = row => eligible(row) && !row.edited && row.category === 'unca
 
 function merchantName(description) {
   return description.replace(/^(?:sq|tst|sp|paypal)\s*\*\s*(?=\S)/i, '')
+    .replace(/\s+(?:\+?1[-. ]?)?\(?\d{3}\)?[-. ]\d{3}[-. ]\d{4}\s+[a-z]{2,4}\d{5,}(?:\s+[a-z]{2,3})?\s*$/i, '')
     .replace(/\s+(?:(?:store|location|order|ref(?:erence)?|receipt)\s+#?\d+|#\d+)\s*$/i, '').trim();
 }
 

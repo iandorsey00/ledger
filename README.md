@@ -31,6 +31,8 @@ Open `http://127.0.0.1:4173`. Run tests with `npm test`.
 
 **Recheck categories** uses issuer-category and merchant rules for unedited transactions in the selected period. To resolve what's left, use **Categorize groups** and group by merchant description or issuer category. A group applies to uncategorized purchases and refunds on the same card in the selected period. You can opt to remember that choice for future imports and change or remove it from **Remembered categories**. Remembered choices are stored in the encrypted vault and excluded from the ChatGPT export.
 
+Select a category in **Spending by category** to see its transactions, or use the category filter and transaction search together. Check individual rows, the page checkbox, or **Select all matches**, then choose **Set category**. The picker is searchable and previews how many rows will change. Changing filters, cards, or reporting periods clears the selection. Bulk changes affect categories on the selected spending rows and preserve their transaction kinds and amounts.
+
 Transaction IDs distinguish genuine repeated charges and deduplicate overlapping exports. When recurring exports lack IDs, Ledger treats matching posted dates, signed amounts and descriptions as the same row within a card. Map a stable ID whenever possible, especially if your card can have identical same-day charges. Keep the same column mapping and sign when reimporting.
 
 ## ChatGPT export

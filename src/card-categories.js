@@ -31,10 +31,10 @@ const merchantRules = [
   ['dining', /\b(?:uber eats|ubereats|doordash|grubhub|starbucks|chipotle|mcdonalds|panera bread|restaurant|pizzeria|coffee shop)\b/],
   ['groceries', /\b(?:supermarket|grocery|whole foods|trader joes|aldi|kroger|safeway|publix|wegmans|heb grocery)\b/],
   ['travel', /\b(?:airbnb|booking com|expedia|marriott|hilton|hyatt|southwest airlines|united airlines|delta air lines|american airlines)\b/],
-  ['transport', /\b(?:uber trip|lyft|ez pass|e zpass|sunpass|parking garage|gas station|fuel station|shell oil|chevron)\b/],
+  ['transport', /\b(?:uber trip|lyft|ez pass|e zpass|sunpass|metro expresslanes|parking garage|gas station|fuel station|shell oil|chevron)\b/],
   ['entertainment', /\b(?:netflix|spotify|hulu|disney plus|amc theatres|ticketmaster)\b/],
   ['shopping', /\b(?:amzn mktp|amzn mkpl|amazon marketplace|etsy|ebay|target com|walmart com)\b/],
-  ['health', /\b(?:pharmacy|dental|optometry|urgent care|medical clinic)\b/],
+  ['health', /\b(?:la fitness|planet fitness|anytime fitness|pharmacy|dental|optometry|urgent care|medical clinic)\b/],
   ['utilities', /\b(?:water utility|electric utility|electric cooperative|municipal water)\b/]
 ];
 const ambiguousAdjustments = /^fees (?:and )?adjustments$/;
@@ -83,4 +83,16 @@ export function recheckCardTransaction(row, source = {}, rememberedCategory) {
   const category = isSpending(kind) ? remembered ?? (detected.category === 'uncategorized' ? row.category : detected.category) : 'uncategorized';
   if (kind === row.kind && category === row.category && sourceCategory === row.sourceCategory && sourceType === row.sourceType) return row;
   return { ...row, kind, category, ...(sourceCategory && { sourceCategory }), ...(sourceType && { sourceType }) };
+}
+
+export function assignCardCategories(rows, ids, category) {
+  if (!spendingCategories.includes(category)) return 0;
+  let changed = 0;
+  for (const row of rows) {
+    if (!ids.has(row.id) || !isSpending(row.kind) || row.category === category) continue;
+    row.category = category;
+    row.edited = true;
+    changed += 1;
+  }
+  return changed;
 }
