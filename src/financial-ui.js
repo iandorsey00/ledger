@@ -62,6 +62,7 @@ export function installCardSpending({ t, accountName, money, onChange }) {
   let filtered = [];
   let visible = [];
   let names = new Map();
+  let creditIds = new Set();
   let periodKey;
   let selectedRange;
   let page = 0;
@@ -182,7 +183,8 @@ export function installCardSpending({ t, accountName, money, onChange }) {
         category.disabled = saving;
         category.addEventListener('click', () => chooseCategory([row], category.id, row.category));
       }
-      const values = [pick, row.date, names.get(row.accountId), row.description || '—', money(row.amount / 100), kindSelect(row, 'transactionKind'), category];
+      const kind = creditIds.has(row.accountId) ? kindSelect(row, 'transactionKind') : t(row.kind);
+      const values = [pick, row.date, names.get(row.accountId), row.description || '—', money(row.amount / 100), kind, category];
       values.forEach((value, index) => {
         const cell = tr.insertCell();
         if (index === 0) cell.className = 'table-check';
@@ -265,15 +267,25 @@ export function installCardSpending({ t, accountName, money, onChange }) {
   });
 
   return (accounts, transactions, range, selection) => {
-    const cards = accounts.filter(account => account.type === 'credit' && (selection === 'cards' || account.id === selection));
-    $('card-panel').hidden = !cards.length;
-    if (!cards.length) {
+    const active = new Set(transactions.map(row => row.accountId));
+    const selectedAccounts = accounts.filter(account => {
+      if (selection === 'spending') return account.type === 'credit' || active.has(account.id);
+      if (selection === 'cards') return account.type === 'credit';
+      return account.id === selection && (account.type === 'credit' || active.has(account.id));
+    });
+    $('card-panel').hidden = !selectedAccounts.length;
+    if (!selectedAccounts.length) {
       periodKey = undefined;
       selected.clear();
       return;
     }
     selectedRange = range;
-    names = new Map(cards.map(account => [account.id, accountName(account)]));
+    names = new Map(selectedAccounts.map(account => [account.id, accountName(account)]));
+    creditIds = new Set(selectedAccounts.filter(account => account.type === 'credit').map(account => account.id));
+    const accountSpending = selection === 'spending' || selectedAccounts.some(account => account.type !== 'credit');
+    const heading = selection === 'spending' ? 'allSpending' : accountSpending ? 'depositSpendingTitle' : 'cardSpending';
+    $('card-spending-heading').textContent = t(heading);
+    $('recover-card-categories').hidden = accountSpending;
     rows = transactions.filter(row => names.has(row.accountId) && row.date >= range.startDate && row.date <= range.endDate)
       .sort((a, b) => b.date.localeCompare(a.date));
     const key = JSON.stringify([selection, range.startDate, range.endDate]);
@@ -298,7 +310,7 @@ export function installCardSpending({ t, accountName, money, onChange }) {
     $('card-payments').textContent = rows.length ? money(summary.payments) : '—';
     $('card-credits').textContent = rows.length ? money(summary.statementCredits) : '—';
     $('card-review-count').textContent = String(summary.reviewCount);
-    drawSpendingCharts(rows, range, names);
+    drawSpendingCharts(rows, range, names, { heading, accountSpending });
     $('card-categories').replaceChildren(...summary.categories.map(({ category, amount }) => {
       const item = document.createElement('li');
       const action = document.createElement('button');

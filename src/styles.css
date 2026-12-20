@@ -66,6 +66,12 @@
 .monthly-stack-detail { border-top: 1px solid var(--line); margin-top: 14px; padding-top: 11px; }
 .monthly-stack-detail h4 { margin: 0 0 4px; }
 .monthly-stack-detail strong { margin-left: 3px; font-variant-numeric: tabular-nums; }
+.deposit-spending-review { border-top: 1px solid var(--line); margin-top: 16px; padding-top: 12px; }
+.deposit-spending-choices { list-style: none; margin: 12px 0 0; padding: 0; }
+.deposit-spending-choices li { border-bottom: 1px solid var(--line); }
+.deposit-spending-choices .check-row { margin: 0; padding: 10px 0; align-items: flex-start; }
+.deposit-spending-choices span { overflow-wrap: anywhere; }
+.deposit-spending-choices small { display: block; margin-top: 3px; color: var(--muted); font-weight: 450; }
 #card-categories-group, .transaction-heading { margin-top: 24px; }
 .category-totals { list-style: none; padding: 0; margin: 12px 0 0; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 24px; }
 .category-totals li { border-bottom: 1px solid var(--line); }

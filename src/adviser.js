@@ -10,8 +10,11 @@ export function financialSnapshot(ledger, range, { exact = false, details = fals
   const round = amount => amount == null ? null : exact ? amount : Math.round(amount / 10) * 10 || 0;
   const accounts = ledger.accounts.filter(account => accountTypes.includes(account.type));
   const listed = new Map(accounts.map(account => [account.id, account]));
+  const isCard = row => listed.get(row.accountId)?.type === 'credit';
   const observations = ledger.observations.filter(row => row.date <= endDate).sort((a, b) => a.date.localeCompare(b.date));
   const inRange = (ledger.transactions ?? []).filter(row => row.date >= startDate && row.date <= endDate);
+  const cardRowsInRange = inRange.filter(isCard);
+  const depositRowsInRange = inRange.filter(row => !isCard(row));
   const months = new Set([month(startDate), month(endDate)]);
   const spending = new Map();
   for (const row of observations) if (row.date >= startDate) months.add(month(row.date));
@@ -53,11 +56,13 @@ export function financialSnapshot(ledger, range, { exact = false, details = fals
       const row = observations[cursor++];
       latest.set(row.accountId, row);
     }
-    return { month: key, balances: balancesByType(), card_spending: spendingTotals(spending.get(key) ?? []) };
+    const rows = spending.get(key) ?? [];
+    return { month: key, balances: balancesByType(), card_spending: spendingTotals(rows.filter(isCard)),
+      ...(depositRowsInRange.length && { selected_deposit_spending: spendingTotals(rows.filter(row => !isCard(row))), combined_spending: spendingTotals(rows) }) };
   });
 
   const cardMonths = new Map();
-  for (const row of inRange) {
+  for (const row of cardRowsInRange) {
     const key = month(row.date);
     if (!cardMonths.has(key)) cardMonths.set(key, new Set());
     cardMonths.get(key).add(row.accountId);
@@ -70,9 +75,11 @@ export function financialSnapshot(ledger, range, { exact = false, details = fals
       'Use the recorded balances and spending to help with budgeting, emergency savings and paying down card debt. Ask which important financial inputs are missing.',
       'Balances are the latest recorded amounts at each month end or the end of the selected period. Earlier balances can be carried forward. Credit balances represent amounts owed and can be negative for a credit.',
       'Card spending includes classified purchases, fees and interest, less refunds. Payments, statement credits, transfers and entries awaiting review are excluded from spending.',
-      'Transaction coverage is based on imported rows and may be incomplete. A missing month, missing balance or null amount is unknown. This data covers tracked accounts and imported card activity only.'
+      'Transaction coverage is based on imported rows and may be incomplete. A missing month, missing balance or null amount is unknown.',
+      ...(depositRowsInRange.length ? ['Deposit spending contains only purchases and refunds selected during import. Combined spending adds those entries to recorded card spending.'] : [])
     ],
-    monthly, selected_period_card_spending: spendingTotals(inRange),
+    monthly, selected_period_card_spending: spendingTotals(cardRowsInRange),
+    ...(depositRowsInRange.length && { selected_period_deposit_spending: spendingTotals(depositRowsInRange), selected_period_combined_spending: spendingTotals(inRange) }),
     card_coverage: [...cardMonths].sort(([a], [b]) => a.localeCompare(b)).map(([key, ids]) => ({ month: key, cards_with_rows: ids.size }))
   };
   const inputs = Object.fromEntries(contextKeys.filter(key => Number.isFinite(context[key]) && context[key] >= 0)
@@ -80,11 +87,10 @@ export function financialSnapshot(ledger, range, { exact = false, details = fals
   if (Object.keys(inputs).length) reported.planning_inputs = inputs;
   if (details) {
     const totals = new Map();
-    const cardRows = new Map();
+    const accountRows = new Map();
     for (const row of inRange) {
-      if (listed.get(row.accountId)?.type !== 'credit') continue;
-      if (!cardRows.has(row.accountId)) cardRows.set(row.accountId, []);
-      cardRows.get(row.accountId).push(row);
+      if (!accountRows.has(row.accountId)) accountRows.set(row.accountId, []);
+      accountRows.get(row.accountId).push(row);
     }
     reported.anonymous_accounts = accounts.map(account => {
       const count = (totals.get(account.type) ?? 0) + 1;
@@ -96,8 +102,9 @@ export function financialSnapshot(ledger, range, { exact = false, details = fals
         ...(account.type === 'cd' && { maturity_month: month(account.maturityDate) }),
         ...(account.type === 'credit' && {
           apr_percent: account.apr ?? null, credit_limit: round(account.creditLimit), minimum_payment: round(account.minimumPayment),
-          spending: spendingTotals(cardRows.get(account.id) ?? [])
-        })
+          spending: spendingTotals(accountRows.get(account.id) ?? [])
+        }),
+        ...(account.type !== 'credit' && accountRows.has(account.id) && { selected_spending: spendingTotals(accountRows.get(account.id)) })
       };
     });
   }

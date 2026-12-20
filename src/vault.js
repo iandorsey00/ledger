@@ -1,5 +1,6 @@
 import { accountTypes, validDate } from './domain.js';
 import { spendingCategories, validCardKind } from './cards.js';
+import { depositSpendingType } from './deposit-spending.js';
 import { normalizeCategoryText } from './card-categories.js';
 import { canAssignCategory, categoryGroupFields, categoryRuleKey } from './card-category-groups.js';
 
@@ -65,7 +66,7 @@ export function validateVault(data) {
   const validateObservation = item => ids.has(item?.accountId) && validDate(item.date) && Number.isFinite(item.balance)
     && Math.abs(item.balance) <= 10_000_000_000_000 && Math.round(item.balance * 100) / 100 === item.balance;
   for (const account of data.accounts) {
-    if (typeof account?.id !== 'string' || !account.id || ids.has(account.id) || ['all', 'total', 'cash', 'cards'].includes(account.id)
+    if (typeof account?.id !== 'string' || !account.id || ids.has(account.id) || ['all', 'total', 'cash', 'cards', 'spending'].includes(account.id)
       || typeof account.name !== 'string' || !account.name.trim() || !accountTypes.includes(account.type)
       || account.currency !== 'USD' || (account.maturityDate !== undefined && !validDate(account.maturityDate))) throw new Error('Invalid account');
     ids.add(account.id);
@@ -77,7 +78,7 @@ export function validateVault(data) {
   if (data.categoryRules !== undefined && !Array.isArray(data.categoryRules)) throw new Error('Invalid category rules');
   const ruleKeys = new Set();
   for (const rule of data.categoryRules ?? []) {
-    if (!creditIds.has(rule?.accountId) || !categoryGroupFields.includes(rule.field) || !canAssignCategory(rule.category)
+    if (!ids.has(rule?.accountId) || !categoryGroupFields.includes(rule.field) || !canAssignCategory(rule.category)
       || typeof rule.name !== 'string' || rule.name.length > 2_000 || typeof rule.value !== 'string'
       || !rule.value || normalizeCategoryText(rule.name) !== rule.value) throw new Error('Invalid category rule');
     const key = categoryRuleKey(rule);
@@ -90,10 +91,16 @@ export function validateVault(data) {
     if (observationKeys.has(key)) throw new Error('Duplicate balance');
     observationKeys.add(key);
   }
+  const depositSources = new Map();
   for (const entry of data.imports) {
     if (typeof entry?.id !== 'string' || !Number.isFinite(Date.parse(entry.date)) || !Array.isArray(entry.files) || !Array.isArray(entry.changes)) throw new Error('Invalid import history');
     for (const file of entry.files) {
       if (!ids.has(file?.accountId) || !/^[a-f0-9]{64}$/.test(file.hash) || !validDate(file.start) || !validDate(file.end) || file.start > file.end) throw new Error('Invalid import source');
+      if (file.kind !== undefined) {
+        if (file.kind !== depositSpendingType || creditIds.has(file.accountId)) throw new Error('Invalid spending import source');
+        if (!depositSources.has(entry.id)) depositSources.set(entry.id, new Set());
+        depositSources.get(entry.id).add(file.accountId);
+      }
     }
     for (const change of entry.changes) {
       if (!validateObservation(change?.after) || (change.before !== null && (!validateObservation(change.before)
@@ -108,7 +115,8 @@ export function validateVault(data) {
   const sourceIds = new Set();
   const imports = new Map(data.imports.map((entry, index) => [entry.id, index]));
   for (const row of data.transactions) {
-    if (!creditIds.has(row?.accountId) || typeof row.id !== 'string' || !row.id || transactionIds.has(row.id)
+    const validAccount = creditIds.has(row?.accountId) || (depositSources.get(row?.importId)?.has(row?.accountId) && ['purchase', 'refund'].includes(row.kind));
+    if (!validAccount || typeof row.id !== 'string' || !row.id || transactionIds.has(row.id)
       || !imports.has(row.importId) || !validDate(row.date) || !Number.isSafeInteger(row.amount) || Math.abs(row.amount) > 1_000_000_000_000_000
       || typeof row.description !== 'string' || row.description.length > 2_000 || !validCardKind(row.kind, row.amount)
       || !spendingCategories.includes(row.category) || (row.edited !== undefined && typeof row.edited !== 'boolean')) throw new Error('Invalid card transaction');

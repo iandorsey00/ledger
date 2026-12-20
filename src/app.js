@@ -39,12 +39,23 @@ const accountObservations = accountId => normalizeObservations(observations.filt
 const cashAccounts = () => accounts.filter(account=>account.type==='checking'||account.type==='savings');
 const depositAccounts = () => accounts.filter(account => account.type !== 'credit');
 const cardAccounts = () => accounts.filter(account => account.type === 'credit');
+const hasDepositSpending = () => transactions.some(row => accountById(row.accountId)?.type !== 'credit');
 const accountName = account => account.id==='checking'||account.id==='savings' ? label(account.type,locale) : account.name;
 const accountById = id => accounts.find(account=>account.id===id);
-const aggregateView = () => ['total', 'cash', 'cards'].includes(selectedAccount);
+const spendingView = () => selectedAccount === 'spending';
+const aggregateView = () => ['total', 'cash', 'cards', 'spending'].includes(selectedAccount);
 const cardView = () => selectedAccount === 'cards' || accountById(selectedAccount)?.type === 'credit';
-const aggregateAccounts = () => selectedAccount === 'cards' ? cardAccounts() : selectedAccount === 'cash' ? cashAccounts() : depositAccounts();
+const aggregateAccounts = () => {
+  if (selectedAccount === 'cards') return cardAccounts();
+  if (selectedAccount === 'cash') return cashAccounts();
+  if (spendingView()) {
+    const active = new Set(transactions.map(row => row.accountId));
+    return accounts.filter(account => account.type === 'credit' || active.has(account.id));
+  }
+  return depositAccounts();
+};
 function visibleObservations() {
+  if (spendingView()) return [];
   if (selectedAccount === 'total') return combineDepositObservations(observations, accounts);
   if (!aggregateView()) return accountObservations(selectedAccount);
   return combineSynchronizedAccountObservations(observations, aggregateAccounts().filter(account => accountObservations(account.id).length).map(account => account.id));
@@ -52,8 +63,8 @@ function visibleObservations() {
 
 function reportingDates(visible = visibleObservations()) {
   const dates = visible.map(item => item.date);
-  if (cardView()) {
-    const ids = new Set((selectedAccount === 'cards' ? cardAccounts() : [accountById(selectedAccount)]).map(account => account.id));
+  if (spendingView() || cardView() || !aggregateView()) {
+    const ids = new Set(aggregateView() ? aggregateAccounts().map(account => account.id) : [selectedAccount]);
     for (const row of transactions) if (ids.has(row.accountId)) dates.push(row.date);
   }
   dates.sort();
@@ -67,6 +78,7 @@ function populateAccountControls(){
   $('#add-account').replaceChildren();$('#account-view').replaceChildren();$('#clear-scope').replaceChildren();
   appendOption($('#account-view'),'total',label('totalDeposits',locale));appendOption($('#account-view'),'cash',label('availableCash',locale));appendOption($('#clear-scope'),'all',label('allAccounts',locale));
   if (cardAccounts().length) appendOption($('#account-view'), 'cards', label('allCards', locale));
+  if (hasDepositSpending()) appendOption($('#account-view'), 'spending', label('allSpending', locale));
   for (const account of accounts) {
     for (const selector of ['#add-account', '#account-view', '#clear-scope']) appendOption($(selector), account.id, accountName(account));
   }
@@ -127,6 +139,7 @@ function render() {
   currentReport = calculateReport(visible, reportStart, range.endDate);
   if (currentReport) currentReport.requestedStart = range.startDate;
   renderCards(accounts, transactions, range, selectedAccount);
+  $('#clear-data-button').hidden = spendingView();
   $('#edit-card').hidden = accountById(selectedAccount)?.type !== 'credit';
   $('#current-label').textContent = label(credit ? 'currentCardBalance' : 'currentBalance', locale);
   $('#empty-label').textContent = label(credit ? 'noCardBalance' : 'noData', locale);
@@ -136,7 +149,7 @@ function render() {
   document.querySelectorAll('[data-preset]').forEach(button=>button.classList.toggle('active',button.dataset.preset===selectedPeriod));
   $('#requested-range').textContent = `${dateText(range.startDate)} — ${dateText(range.endDate)}`;
   $('#start-date').value=range.startDate; $('#end-date').value=range.endDate;
-  $('#empty-state').hidden = Boolean(currentReport); $('#dashboard').hidden = !currentReport;
+  $('#empty-state').hidden = Boolean(currentReport) || spendingView(); $('#dashboard').hidden = !currentReport;
   $('#stale-warning').hidden=true;if (!currentReport) return;
   currentReport.viewKey = selectedAccount === 'total' ? 'totalDeposits'
     : selectedAccount === 'cash' ? 'availableCash'
@@ -323,15 +336,21 @@ function updateRange(useAll) {
 
 function refreshLedger(useAll = false, findPopulatedView = false) {
   ({ accounts, observations, transactions } = getLedger());
-  if ((!aggregateView() && !accountById(selectedAccount)) || (selectedAccount === 'cards' && !cardAccounts().length)) selectedAccount = 'total';
+  const selectedSpending = hasDepositSpending();
+  if ((!aggregateView() && !accountById(selectedAccount)) || (selectedAccount === 'cards' && !cardAccounts().length)
+    || (spendingView() && !selectedSpending)) selectedAccount = 'total';
   if (findPopulatedView && selectedAccount === 'total' && cardAccounts().length) {
     const cardIds = new Set(cardAccounts().map(account => account.id));
     const hasDeposits = observations.some(row => !cardIds.has(row.accountId));
     const hasCards = transactions.length || observations.some(row => cardIds.has(row.accountId));
     if (!hasDeposits && hasCards) {
-      selectedAccount = 'cards';
+      selectedAccount = selectedSpending ? 'spending' : 'cards';
       useAll = true;
     }
+  }
+  if (findPopulatedView && selectedAccount === 'total' && selectedSpending && !observations.length) {
+    selectedAccount = 'spending';
+    useAll = true;
   }
   updateRange(useAll);
   $('#custom-range').hidden = true;
@@ -341,8 +360,12 @@ function refreshLedger(useAll = false, findPopulatedView = false) {
 
 const translateLabel = key => label(key, locale);
 const inbox = installInbox({
-  t: translateLabel, accountName, selectedCard: () => accountById(selectedAccount)?.type === 'credit' ? selectedAccount : '',
-  onImport: () => { refreshLedger(true); showStatus(); }
+  t: translateLabel, accountName, selectedAccountId: () => accountById(selectedAccount)?.id ?? '',
+  onImport: result => {
+    if (result.depositSpendingImported) selectedAccount = 'spending';
+    refreshLedger(true);
+    showStatus();
+  }
 });
 const renderCards = installCardSpending({ t: translateLabel, accountName, money: exactMoney,
   onChange: () => { ({ transactions } = getLedger()); render(); }

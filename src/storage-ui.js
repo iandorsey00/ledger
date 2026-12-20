@@ -2,6 +2,7 @@ import { exportBackup, getLedger, restoreBackup, unlockStorage, updateLedger, va
 import { maxBackupSize } from './vault.js';
 import { undoLastImport } from './imports.js';
 import { downloadText } from './export.js';
+import { depositSpendingType } from './deposit-spending.js';
 
 export async function installStorageControls({ t, defaultAccounts, demoObservations, onUnlock, onChange }) {
   const $ = id => document.getElementById(id);
@@ -71,6 +72,7 @@ export async function installStorageControls({ t, defaultAccounts, demoObservati
       for (const file of entry.files) {
         const source = document.createElement('li');
         source.textContent = `${names.get(file.accountId)} · ${file.start} — ${file.end}`;
+        if (file.kind === depositSpendingType) source.append(` · ${t('depositSpendingMode')}`);
         sources.append(source);
       }
       item.append(sources);

@@ -125,15 +125,15 @@ export function installSpendingCharts({ t, money, chooseCategory }) {
   const download = $('card-spending-png');
   download.addEventListener('click', async () => {
     if (exporting || !current?.report.recordedMonths) return;
-    const { report, range, byCategory, byCard, monthFormatter, stacks } = current;
+    const { report, range, byCategory, byCard, monthFormatter, stacks, heading, sourcePieTitle } = current;
     download.disabled = true;
     exporting = true;
     $('card-spending-png-error').textContent = '';
     try {
       const canvas = document.createElement('canvas');
       const cardShares = byCard.map(item => ({ amount: item.amount, color: item.color, label: item.publicLabel }));
-      drawSpendingPng(canvas, { report, range, byCategory, byCard: cardShares, monthFormatter, money, t, stacks });
-      await downloadPng(canvas, `ledger-card-spending-${range.endDate}.png`);
+      drawSpendingPng(canvas, { report, range, byCategory, byCard: cardShares, monthFormatter, money, t, stacks, heading, sourcePieTitle });
+      await downloadPng(canvas, `ledger-${heading === 'cardSpending' ? 'card-' : ''}spending-${range.endDate}.png`);
     } catch {
       $('card-spending-png-error').textContent = t('spendingPngError');
     } finally {
@@ -142,7 +142,7 @@ export function installSpendingCharts({ t, money, chooseCategory }) {
     }
   });
 
-  return (rows, range, names) => {
+  return (rows, range, names, { heading, accountSpending }) => {
     const report = cardSpendingReport(rows, range);
     const stacks = spendingStacks(report.months);
     const keys = [...names.keys()];
@@ -151,10 +151,12 @@ export function installSpendingCharts({ t, money, chooseCategory }) {
     const byCard = names.size > 1 ? report.cardCharges.map(item => {
       const position = keys.indexOf(item.key);
       return { ...item, label: names.get(item.key), color: spendingColor(position),
-        publicLabel: t('spendingAnonymousCard').replaceAll('{count}', position + 1) };
+        publicLabel: t(accountSpending ? 'spendingAnonymousAccount' : 'spendingAnonymousCard').replaceAll('{count}', position + 1) };
     }) : [];
     const monthFormatter = new Intl.DateTimeFormat(document.documentElement.lang, { month: 'short', year: 'numeric', timeZone: 'UTC' });
-    current = { report, range, byCategory, byCard, monthFormatter, stacks };
+    const sourcePieTitle = accountSpending ? 'spendingAccountPie' : 'spendingCardPie';
+    $('card-pie-title').textContent = t(sourcePieTitle);
+    current = { report, range, byCategory, byCard, monthFormatter, stacks, heading, sourcePieTitle };
 
     const average = $('card-monthly-average');
     average.textContent = report.average === null ? '—' : money(report.average);

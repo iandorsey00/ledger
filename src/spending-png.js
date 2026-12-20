@@ -32,7 +32,8 @@ function drawPie(ctx, series, heading, x, y, availableWidth, money, percent) {
   }
 }
 
-export function drawSpendingPng(canvas, { report, range, byCategory, byCard, monthFormatter, money, t, stacks = spendingStacks(report.months) }) {
+export function drawSpendingPng(canvas, { report, range, byCategory, byCard, monthFormatter, money, t,
+  stacks = spendingStacks(report.months), heading = 'cardSpending', sourcePieTitle = 'spendingCardPie' }) {
   const monthsPerRow = Math.min(10, report.months.length);
   const rows = Math.ceil(report.months.length / monthsPerRow);
   const pieHeight = byCategory.length ? Math.max(220, 66 + Math.max(byCategory.length, byCard.length) * 23) : 0;
@@ -51,7 +52,7 @@ export function drawSpendingPng(canvas, { report, range, byCategory, byCard, mon
   ctx.fillRect(0, 0, width, height);
   ctx.fillStyle = colors.ink;
   ctx.font = `700 ${font(40)}`;
-  ctx.fillText(t('cardSpending'), padding, 68, pageWidth);
+  ctx.fillText(t(heading), padding, 68, pageWidth);
   ctx.fillStyle = colors.muted;
   ctx.font = font(18);
   ctx.fillText(`${range.startDate} – ${range.endDate}`, padding, 100, pageWidth);
@@ -67,7 +68,7 @@ export function drawSpendingPng(canvas, { report, range, byCategory, byCard, mon
     const percent = new Intl.NumberFormat(monthFormatter.resolvedOptions().locale, { style: 'percent', maximumFractionDigits: 1 });
     const column = byCard.length ? (pageWidth - 36) / 2 : pageWidth;
     drawPie(ctx, byCategory, t('spendingCategoryPie'), padding, 222, column, money, percent);
-    if (byCard.length) drawPie(ctx, byCard, t('spendingCardPie'), padding + column + 36, 222, column, money, percent);
+    if (byCard.length) drawPie(ctx, byCard, t(sourcePieTitle), padding + column + 36, 222, column, money, percent);
     ctx.fillStyle = colors.muted;
     ctx.font = font(14);
     ctx.fillText(t('spendingPieBasis'), padding, top - 35, pageWidth);

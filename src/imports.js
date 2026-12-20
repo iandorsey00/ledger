@@ -2,6 +2,7 @@ import { analyzeDailyBalanceCsv, inferDateFormat, parseCsv } from './csv.js';
 import { indexCardTransactions, previewCardTransactions } from './cards.js';
 import { recheckCardTransaction } from './card-categories.js';
 import { buildCategoryLookup } from './card-category-groups.js';
+import { depositSpendingType, previewDepositSpending } from './deposit-spending.js';
 
 const postingDates = ['posting date', 'posted date', 'date posted', 'post date', '入账日期'];
 const aliases = {
@@ -19,6 +20,9 @@ const aliases = {
 const normalizedHeader = value => value.normalize('NFKC').toLowerCase().trim().replace(/[_.-]+/g, ' ').replace(/\s+/g, ' ');
 const keyOf = item => JSON.stringify([item.accountId, item.date]);
 export const sourceKey = (accountId, hash) => JSON.stringify([accountId, hash]);
+export const balanceAndCardSources = imports => imports.flatMap(entry => entry.files
+  .filter(file => file.kind !== depositSpendingType).map(file => sourceKey(file.accountId, file.hash)));
+export const isDepositSpending = (file, account) => Boolean(account && account.type !== 'credit' && file.depositMode === 'spending');
 
 export class StatementReadError extends Error {}
 
@@ -88,7 +92,7 @@ export async function readStatement(bytes, mappings) {
     category: remembered?.card?.category ?? only('category'),
     transactionType: remembered?.card?.transactionType ?? only('transactionType'),
     transactionId: remembered?.card?.transactionId ?? only('transactionId'),
-    sign: '', cardMode: 'transactions'
+    sign: '', cardMode: 'transactions', depositMode: 'balances'
   };
 }
 
@@ -107,15 +111,17 @@ export function previewStatement(file) {
 }
 
 export function previewImportFile(file, account, rememberedCategory) {
-  if (account?.type !== 'credit' || file.cardMode === 'balances') return previewStatement(file);
-  const card = previewCardTransactions(file.refreshCategories ? { ...file, balance: '' } : file);
+  const depositSpending = isDepositSpending(file, account);
+  if (!depositSpending && (account?.type !== 'credit' || file.cardMode === 'balances')) return previewStatement(file);
+  const card = depositSpending ? previewDepositSpending(file)
+    : previewCardTransactions(file.refreshCategories ? { ...file, balance: '' } : file);
   if (card.transactions && rememberedCategory) {
     card.transactions = card.transactions.map(row => {
       const category = rememberedCategory({ ...row, accountId: account.id });
       return category ? { ...row, category } : row;
     });
   }
-  if (card.issue || !file.balance || file.refreshCategories) return card;
+  if (depositSpending || card.issue || !file.balance || file.refreshCategories) return card;
   const balances = previewStatement(file);
   return { ...card, ...balances };
 }
@@ -173,17 +179,18 @@ export function applyImport(state, files, id, date) {
   const cardIndex = indexCardTransactions(transactions.values());
   const rememberedCategory = buildCategoryLookup(state.categoryRules);
   const mappings = new Map(state.mappings.map(mapping => [JSON.stringify([mapping.signature, mapping.identity]), mapping]));
-  const hashes = new Set(state.imports.flatMap(entry => entry.files.map(file => sourceKey(file.accountId, file.hash))));
+  const hashes = new Set(balanceAndCardSources(state.imports));
   const refreshed = new Set();
   let duplicates = 0;
   for (const file of files) {
-    const hashKey = sourceKey(file.accountId, file.hash);
-    if (hashes.has(hashKey) && !file.refreshCategories) { duplicates += 1; continue; }
     const account = state.accounts.find(account => account.id === file.accountId);
     if (!account) throw new Error('accountNeeded');
+    const hashKey = sourceKey(file.accountId, file.hash);
+    const depositSpending = isDepositSpending(file, account);
+    if (!depositSpending && hashes.has(hashKey) && !file.refreshCategories) { duplicates += 1; continue; }
     const preview = previewImportFile(file, account, rememberedCategory);
     if (preview.issue) throw new Error(preview.issue);
-    if (file.refreshCategories && preview.transactions) {
+    if (!depositSpending && file.refreshCategories && preview.transactions) {
       let changed = false;
       for (const row of preview.transactions) {
         const { existing, anonymousMatch } = cardIndex.match({ ...row, accountId: file.accountId });
@@ -223,7 +230,8 @@ export function applyImport(state, files, id, date) {
       cardIndex.add(transaction);
     }
     const sortedDates = [...dates].sort();
-    const source = { hash: file.hash, accountId: file.accountId, start: sortedDates[0], end: sortedDates.at(-1) };
+    const source = { hash: file.hash, accountId: file.accountId, start: sortedDates[0], end: sortedDates.at(-1),
+      ...(depositSpending && { kind: depositSpendingType }) };
     for (const row of observations) {
       const next = { ...row, accountId: file.accountId, importId: id };
       const key = keyOf(next);
@@ -235,13 +243,14 @@ export function applyImport(state, files, id, date) {
       changes.push({ before, after: next });
       current.set(key, next);
     }
-    hashes.add(hashKey);
-    if (transactions.size === transactionCount && changes.length === changeCount && identified.length === identifiedCount && !file.remember) {
+    if (!depositSpending) hashes.add(hashKey);
+    const remember = !depositSpending && file.remember;
+    if (transactions.size === transactionCount && changes.length === changeCount && identified.length === identifiedCount && !remember) {
       duplicates += 1;
       continue;
     }
     sources.push(source);
-    if (file.remember) {
+    if (remember) {
       const { signature, identity, accountId, balance } = file;
       const mapping = { signature, identity, accountId: identity ? accountId : null, date: file.date, balance, dateFormat: file.dateFormat };
       if (preview.transactions) {
@@ -257,14 +266,16 @@ export function applyImport(state, files, id, date) {
     state.imports.push({ id, date, files: sources, changes, ...(identified.length && { identified }) });
   }
   if (refreshed.size || (sources.length && (state.transactions || transactions.size))) state.transactions = [...transactions.values()];
-  return { imported: sources.length, duplicates, ...(refreshed.size && { refreshed: refreshed.size }) };
+  return { imported: sources.length, duplicates, ...(refreshed.size && { refreshed: refreshed.size }),
+    ...(sources.some(source => source.kind === depositSpendingType) && { depositSpendingImported: true }) };
 }
 
 export function undoLastImport(state) {
   const entry = state.imports.at(-1);
   if (!entry) return false;
   const current = new Map(state.observations.map(item => [keyOf(item), item]));
-  if (state.transactions?.some(row => row.importId === entry.id && row.edited)) throw new Error('undoConflict');
+  const depositAccounts = new Set(entry.files.filter(file => file.kind === depositSpendingType).map(file => file.accountId));
+  if (state.transactions?.some(row => row.importId === entry.id && row.edited && !depositAccounts.has(row.accountId))) throw new Error('undoConflict');
   for (const { before, after } of entry.changes) {
     const key = keyOf(after);
     const live = current.get(key);
