@@ -310,8 +310,16 @@ export function installCardSpending({ t, accountName, money, onChange }) {
     $('card-payments').textContent = rows.length ? money(summary.payments) : '—';
     $('card-credits').textContent = rows.length ? money(summary.statementCredits) : '—';
     $('card-review-count').textContent = String(summary.reviewCount);
-    drawSpendingCharts(rows, range, names, { heading, accountSpending });
-    $('card-categories').replaceChildren(...summary.categories.map(({ category, amount }) => {
+    const report = drawSpendingCharts(rows, range, names, { heading, accountSpending });
+    const averages = new Map(report.categoryAverages.map(({ key, average }) => [key, average]));
+    const showAverages = Boolean(averages.size);
+    const categoryList = $('card-categories');
+    categoryList.classList.toggle('category-totals-with-averages', showAverages);
+    $('card-category-amount-headings').hidden = !showAverages;
+    const basis = $('card-category-average-basis');
+    basis.hidden = !showAverages;
+    basis.textContent = showAverages ? t('spendingCategoryAverageBasis').replaceAll('{months}', report.recordedMonths) : '';
+    categoryList.replaceChildren(...summary.categories.map(({ category, amount }) => {
       const item = document.createElement('li');
       const action = document.createElement('button');
       const name = document.createElement('span');
@@ -324,6 +332,14 @@ export function installCardSpending({ t, accountName, money, onChange }) {
       total.textContent = money(amount);
       total.className = amount > 0 ? 'positive' : amount < 0 ? 'negative' : '';
       action.append(name, total);
+      if (showAverages) {
+        const average = averages.get(category);
+        const value = document.createElement('strong');
+        value.textContent = money(average);
+        value.className = average > 0 ? 'positive' : average < 0 ? 'negative' : '';
+        action.setAttribute('aria-label', `${t(category)} · ${t('spendingPeriodTotal')} ${money(amount)} · ${t('spendingCategoryAverageColumn')} ${money(average)}`);
+        action.append(value);
+      }
       item.append(action);
       return item;
     }));

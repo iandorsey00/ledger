@@ -1,9 +1,13 @@
-import { cardSpendingReport, displaySpendingMonth, spendingCategoryColor, spendingColor, spendingStacks } from './card-spending-report.js';
+import { spendingCategories } from './card-categories.js';
+import { cardSpendingReport, displaySpendingMonth, spendingStacks } from './card-spending-report.js';
 import { downloadPng } from './export.js';
 import { drawSpendingPng } from './spending-png.js';
 
 const $ = id => document.getElementById(id);
 const svgNamespace = 'http://www.w3.org/2000/svg';
+const categoryToken = key => `--spending-${key.replace(/[A-Z]/g, letter => `-${letter.toLowerCase()}`)}`;
+const tokenColor = token => `var(${token}, var(--muted))`;
+
 function shape(tag, attributes) {
   const node = document.createElementNS(svgNamespace, tag);
   for (const [name, value] of Object.entries(attributes)) node.setAttribute(name, value);
@@ -12,7 +16,7 @@ function shape(tag, attributes) {
 
 function colorSwatch(color) {
   const swatch = shape('svg', { viewBox: '0 0 12 12', 'aria-hidden': 'true' });
-  swatch.append(shape('rect', { x: 0, y: 0, width: 12, height: 12, rx: 3, fill: color }));
+  swatch.append(shape('circle', { cx: 6, cy: 6, r: 6, fill: color }));
   return swatch;
 }
 
@@ -23,8 +27,9 @@ function pie(drawing, legend, series, money, chooseCategory) {
   drawing.replaceChildren();
   legend.replaceChildren(...series.map(item => {
     const share = item.amount / total;
+    const color = tokenColor(item.token);
     drawing.append(shape('circle', {
-      cx: 60, cy: 60, r: 45, fill: 'none', stroke: item.color, 'stroke-width': 24,
+      cx: 60, cy: 60, r: 45, fill: 'none', stroke: color, 'stroke-width': 24,
       pathLength: 100, 'stroke-dasharray': `${share * 100} ${100 - share * 100}`,
       'stroke-dashoffset': -offset, transform: 'rotate(-90 60 60)'
     }));
@@ -43,7 +48,7 @@ function pie(drawing, legend, series, money, chooseCategory) {
     title.textContent = item.label;
     value.textContent = money(item.amount);
     proportion.textContent = percent.format(share);
-    entry.append(colorSwatch(item.color), title, value, proportion);
+    entry.append(colorSwatch(color), title, value, proportion);
     li.append(entry);
     return li;
   }));
@@ -73,7 +78,7 @@ function monthlyBars(layout, formatter, money, t, selected, onSelect) {
     for (const segment of month.segments) {
       const bar = shape('rect', {
         x: 21, width: 58, y: y(Math.min(segment.from, segment.to)),
-        height: Math.abs(y(segment.from) - y(segment.to)), fill: spendingCategoryColor(segment.key),
+        height: Math.abs(y(segment.from) - y(segment.to)), fill: tokenColor(categoryToken(segment.key)),
         'data-category': segment.key, 'data-direction': segment.amount > 0 ? 'positive' : 'negative'
       });
       const title = shape('title', {});
@@ -98,7 +103,7 @@ function monthlyBars(layout, formatter, money, t, selected, onSelect) {
   }));
   $('card-monthly-legend').replaceChildren(...layout.categories.map(key => {
     const item = document.createElement('li');
-    item.append(colorSwatch(spendingCategoryColor(key)), t(key));
+    item.append(colorSwatch(tokenColor(categoryToken(key))), t(key));
     return item;
   }));
 }
@@ -113,7 +118,7 @@ function monthlyDetails(month, formatter, money, t) {
     const value = document.createElement('strong');
     value.textContent = money(segment.amount);
     value.className = segment.amount > 0 ? 'positive' : 'negative';
-    item.append(colorSwatch(spendingCategoryColor(segment.key)), t(segment.key), value);
+    item.append(colorSwatch(tokenColor(categoryToken(segment.key))), t(segment.key), value);
     return item;
   }));
 }
@@ -131,8 +136,19 @@ export function installSpendingCharts({ t, money, chooseCategory }) {
     $('card-spending-png-error').textContent = '';
     try {
       const canvas = document.createElement('canvas');
-      const cardShares = byCard.map(item => ({ amount: item.amount, color: item.color, label: item.publicLabel }));
-      drawSpendingPng(canvas, { report, range, byCategory, byCard: cardShares, monthFormatter, money, t, stacks, heading, sourcePieTitle });
+      const style = getComputedStyle(document.documentElement);
+      const read = token => style.getPropertyValue(token).trim();
+      const colors = {
+        background: read('--bg'), ink: read('--text'), muted: read('--muted'), line: read('--line'),
+        positive: read('--positive'), negative: read('--negative')
+      };
+      const color = token => read(token) || colors.muted;
+      drawSpendingPng(canvas, {
+        report, range, monthFormatter, money, t, stacks, heading, sourcePieTitle, colors,
+        categoryColor: key => color(categoryToken(key)),
+        byCategory: byCategory.map(item => ({ ...item, color: color(item.token) })),
+        byCard: byCard.map(item => ({ amount: item.amount, color: color(item.token), label: item.publicLabel }))
+      });
       await downloadPng(canvas, `ledger-${heading === 'cardSpending' ? 'card-' : ''}spending-${range.endDate}.png`);
     } catch {
       $('card-spending-png-error').textContent = t('spendingPngError');
@@ -146,11 +162,10 @@ export function installSpendingCharts({ t, money, chooseCategory }) {
     const report = cardSpendingReport(rows, range);
     const stacks = spendingStacks(report.months);
     const keys = [...names.keys()];
-    const byCategory = report.categoryCharges.map(item => ({ ...item, label: t(item.key),
-      color: spendingCategoryColor(item.key) }));
+    const byCategory = report.categoryCharges.map(item => ({ ...item, label: t(item.key), token: categoryToken(item.key) }));
     const byCard = names.size > 1 ? report.cardCharges.map(item => {
       const position = keys.indexOf(item.key);
-      return { ...item, label: names.get(item.key), color: spendingColor(position),
+      return { ...item, label: names.get(item.key), token: categoryToken(spendingCategories[position % spendingCategories.length]),
         publicLabel: t(accountSpending ? 'spendingAnonymousAccount' : 'spendingAnonymousCard').replaceAll('{count}', position + 1) };
     }) : [];
     const monthFormatter = new Intl.DateTimeFormat(document.documentElement.lang, { month: 'short', year: 'numeric', timeZone: 'UTC' });
@@ -185,5 +200,6 @@ export function installSpendingCharts({ t, money, chooseCategory }) {
         monthlyDetails(selectedMonth ? month : undefined, monthFormatter, money, t);
       });
     }
+    return report;
   };
 }

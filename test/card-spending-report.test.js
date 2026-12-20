@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { cardSpendingReport, spendingCategoryColor, spendingStacks } from '../src/card-spending-report.js';
+import { cardSpendingReport, spendingStacks } from '../src/card-spending-report.js';
 import { drawSpendingPng } from '../src/spending-png.js';
 
 const row = (date, accountId, kind, amount, category = 'groceries') => ({ date, accountId, kind, amount, category });
@@ -32,10 +32,28 @@ test('combined charts use gross charges for the pies and net amounts for the mon
   ]);
   assert.equal(report.net, 97.75);
   assert.equal(report.average, 32.58);
+  assert.deepEqual(report.categoryAverages, [
+    { key: 'groceries', average: 25.92 }, { key: 'fees', average: 6.67 }, { key: 'dining', average: 0 }
+  ]);
   assert.equal(report.recordedMonths, 3);
   assert.equal(report.periodMonths, 5);
   const layout = spendingStacks(report.months);
   assert.ok(layout.bars[0].segments.at(-1).to < layout.zero && layout.bars[2].segments[0].to > layout.zero);
+});
+
+test('category averages appear only when the reporting range exceeds 30 days', () => {
+  const rows = [
+    row('2026-01-02', 'one', 'purchase', 2000),
+    row('2026-01-31', 'two', 'refund', -301, 'dining'),
+    row('2026-02-01', 'two', 'purchase', 1200, 'shopping')
+  ];
+  const startDate = '2026-01-01';
+  const thirty = cardSpendingReport(rows, { startDate, endDate: '2026-01-31' });
+  assert.deepEqual(thirty.categoryAverages, []);
+  const longer = cardSpendingReport(rows, { startDate, endDate: '2026-02-01' });
+  assert.deepEqual(longer.categoryAverages, [
+    { key: 'groceries', average: 10 }, { key: 'shopping', average: 6 }, { key: 'dining', average: -1.51 }
+  ]);
 });
 
 test('empty and refund-only periods distinguish missing data from real zero amounts', () => {
@@ -80,13 +98,15 @@ test('spending PNG draws generic card labels and both directions of net spending
   const labels = [];
   const textColors = new Set();
   const fills = new Set();
+  const colors = { background: '#121212', ink: '#ffffff', muted: '#cccccc', line: '#777777', positive: '#71e3ac', negative: '#ff8273' };
+  const categoryColor = key => ({ groceries: '#3464ec', shopping: '#eb328e' })[key];
   const ctx = {
-    scale() {}, beginPath() {}, arc() {}, stroke() {}, fillRect() { fills.add(this.fillStyle); },
+    scale() {}, beginPath() {}, arc() {}, stroke() {}, fill() { fills.add(this.fillStyle); }, fillRect() { fills.add(this.fillStyle); },
     fillText(value) { labels.push(value); textColors.add(this.fillStyle); }
   };
   const canvas = { getContext: () => ctx };
   drawSpendingPng(canvas, {
-    report, range: period, byCategory: [{ amount: 116, label: 'Groceries', color: '#053569' }],
+    report, range: period, colors, categoryColor, byCategory: [{ amount: 116, label: 'Groceries', color: categoryColor('groceries') }],
     byCard: [{ amount: 34, label: 'Card 1', color: '#053569' }, { amount: 82, label: 'Card 2', color: '#943600' }],
     monthFormatter: new Intl.DateTimeFormat('en-US', { month: 'short', year: 'numeric', timeZone: 'UTC' }),
     t: value => value, money: value => `$${value.toFixed(2)}`
@@ -94,7 +114,8 @@ test('spending PNG draws generic card labels and both directions of net spending
   assert.equal(canvas.width, 1200);
   assert.ok(labels.includes('Card 1') && labels.includes('Card 2'));
   assert.ok(labels.includes('$116.00') && labels.includes('$-76.00'));
+  assert.ok(labels.includes('spendingCategoryAverageTitle') && labels.includes('$58.00') && labels.includes('$-38.00'));
   assert.ok(labels.every(value => !value.includes('private-account')));
-  assert.ok(fills.has(spendingCategoryColor('groceries')) && fills.has(spendingCategoryColor('shopping')));
-  assert.ok(textColors.has('#167148') && textColors.has('#b43a32'));
+  assert.ok(fills.has(categoryColor('groceries')) && fills.has(categoryColor('shopping')));
+  assert.ok(fills.has(colors.background) && textColors.has(colors.positive) && textColors.has(colors.negative));
 });

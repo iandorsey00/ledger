@@ -6,16 +6,17 @@ const monthKey = index => `${String(Math.floor(index / 12)).padStart(4, '0')}-${
 const shares = values => [...values]
   .sort(([keyA, a], [keyB, b]) => Number(b - a) || keyA.localeCompare(keyB))
   .map(([key, amount]) => ({ key, amount: fromCents(amount) }));
-const palette = [
-  '#416dba', '#d18134', '#308783', '#935ea7', '#a18031', '#cc6379', '#518b52', '#7662bd',
-  '#347b9f', '#ae5860', '#817247', '#5a79a7', '#bd693b', '#4a8a75', '#9b6388', '#a5932d',
-  '#696d80', '#7c8490', '#5f8994'
-];
-export const spendingColor = index => palette[index % palette.length] ?? palette.at(-1);
-export const spendingCategoryColor = key => spendingColor(spendingCategories.indexOf(key));
+const thirtyDays = 30 * 86_400_000;
+
+function monthlyAverage(net, divisor) {
+  if (!divisor) return null;
+  const magnitude = net < 0n ? -net : net;
+  return fromCents((magnitude + divisor / 2n) / divisor * (net < 0n ? -1n : 1n));
+}
 
 export function cardSpendingReport(rows, { startDate, endDate }) {
   const categoryCharges = new Map();
+  const categoryNet = new Map();
   const cardCharges = new Map();
   const monthlyCategories = new Map();
   let net = 0n;
@@ -26,6 +27,7 @@ export function cardSpendingReport(rows, { startDate, endDate }) {
     if (!monthlyCategories.has(month)) monthlyCategories.set(month, new Map());
     const categories = monthlyCategories.get(month);
     categories.set(row.category, (categories.get(row.category) ?? 0n) + amount);
+    categoryNet.set(row.category, (categoryNet.get(row.category) ?? 0n) + amount);
     net += amount;
     if (amount > 0n) {
       categoryCharges.set(row.category, (categoryCharges.get(row.category) ?? 0n) + amount);
@@ -48,11 +50,13 @@ export function cardSpendingReport(rows, { startDate, endDate }) {
   if (cursor <= last) months.push({ start: monthKey(cursor), end: monthKey(last), net: null });
 
   const divisor = BigInt(monthlyCategories.size);
-  const magnitude = net < 0n ? -net : net;
-  const average = divisor ? fromCents((magnitude + divisor / 2n) / divisor * (net < 0n ? -1n : 1n)) : null;
+  const categoryAverages = divisor && Date.parse(endDate) - Date.parse(startDate) > thirtyDays
+    ? [...categoryNet].map(([key, amount]) => ({ key, average: monthlyAverage(amount, divisor) }))
+      .sort((a, b) => b.average - a.average || a.key.localeCompare(b.key))
+    : [];
   return {
-    categoryCharges: shares(categoryCharges), cardCharges: shares(cardCharges), months,
-    recordedMonths: monthlyCategories.size, periodMonths: last - first + 1, average, net: fromCents(net)
+    categoryCharges: shares(categoryCharges), categoryAverages, cardCharges: shares(cardCharges), months,
+    recordedMonths: monthlyCategories.size, periodMonths: last - first + 1, average: monthlyAverage(net, divisor), net: fromCents(net)
   };
 }
 
