@@ -133,8 +133,11 @@
         <table>
           <thead><tr>
             <th scope="col" class="table-check"><label><input id="card-select-page" type="checkbox"><span class="sr-only" data-copy="cardSelectPage">Select transactions on this page</span></label></th>
-            <th scope="col" data-copy="date">Date</th><th scope="col" data-copy="account">Account</th><th scope="col" data-copy="description">Description</th>
-            <th scope="col" class="number-cell" data-copy="amount">Amount</th><th scope="col" data-copy="transactionKind">Kind</th><th scope="col" data-copy="spendingCategory">Category</th>
+            <th scope="col" aria-sort="descending"><button class="transaction-sort" type="button" data-transaction-sort="date"><span data-copy="date">Date</span><span aria-hidden="true" class="sort-indicator">↓</span></button></th>
+            <th scope="col" data-copy="account">Account</th>
+            <th scope="col"><button class="transaction-sort" type="button" data-transaction-sort="description"><span data-copy="description">Description</span><span aria-hidden="true" class="sort-indicator">↕</span></button></th>
+            <th scope="col" class="number-cell"><button class="transaction-sort" type="button" data-transaction-sort="amount"><span data-copy="amount">Amount</span><span aria-hidden="true" class="sort-indicator">↕</span></button></th>
+            <th scope="col" data-copy="transactionKind">Kind</th><th scope="col" data-copy="spendingCategory">Category</th>
           </tr></thead>
           <tbody id="card-rows"></tbody>
         </table>

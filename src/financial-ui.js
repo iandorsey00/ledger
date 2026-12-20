@@ -67,9 +67,12 @@ export function installCardSpending({ t, accountName, money, onChange }) {
   let selectedRange;
   let page = 0;
   let saving = false;
+  let sortField = 'date';
+  let sortAscending = false;
   const selected = new Set();
   const search = $('card-transaction-search');
   const filter = $('card-category-filter');
+  const sortButtons = $('card-table').querySelectorAll('[data-transaction-sort]');
   const chooseCategory = installCardCategoryPicker({ t, async apply(ids, category) {
     let changed = 0;
     await updateLedger(state => {
@@ -117,6 +120,15 @@ export function installCardSpending({ t, accountName, money, onChange }) {
     if (selected.size) {
       const eligible = new Set(filtered.filter(row => isSpending(row.kind)).map(row => row.id));
       for (const id of selected) if (!eligible.has(id)) selected.delete(id);
+    }
+    const sortDirection = sortAscending ? 1 : -1;
+    if (sortField === 'description') {
+      const collator = new Intl.Collator(document.documentElement.lang, { numeric: true, sensitivity: 'base' });
+      filtered.sort((a, b) => sortDirection * collator.compare(a.description, b.description));
+    } else if (sortField === 'amount') {
+      filtered.sort((a, b) => sortDirection * (a.amount - b.amount));
+    } else if (sortAscending) {
+      filtered.sort((a, b) => a.date.localeCompare(b.date));
     }
     page = Math.min(page, Math.max(0, Math.ceil(filtered.length / pageSize) - 1));
     const start = page * pageSize;
@@ -222,6 +234,26 @@ export function installCardSpending({ t, accountName, money, onChange }) {
   }
   search.addEventListener('input', resetSelectionForFilter);
   filter.addEventListener('change', resetSelectionForFilter);
+  for (const button of sortButtons) {
+    button.addEventListener('click', () => {
+      const field = button.dataset.transactionSort;
+      sortAscending = field === sortField ? !sortAscending : field === 'description';
+      sortField = field;
+      for (const control of sortButtons) {
+        const heading = control.closest('th');
+        const indicator = control.querySelector('.sort-indicator');
+        if (control === button) {
+          heading.setAttribute('aria-sort', sortAscending ? 'ascending' : 'descending');
+          indicator.textContent = sortAscending ? '↑' : '↓';
+        } else {
+          heading.removeAttribute('aria-sort');
+          indicator.textContent = '↕';
+        }
+      }
+      page = 0;
+      renderRows();
+    });
+  }
   $('card-select-page').addEventListener('change', event => {
     for (const row of visible.filter(row => isSpending(row.kind))) {
       if (event.target.checked) selected.add(row.id);

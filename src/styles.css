@@ -143,6 +143,8 @@
 .transaction-table table { width: 100%; border-collapse: collapse; }
 .transaction-table th, .transaction-table td { text-align: left; padding: 8px; border-bottom: 1px solid var(--line); }
 .transaction-table th { color: var(--muted); font-size: 13px; }
+.transaction-sort { display: inline-flex; align-items: center; gap: 5px; min-height: 32px; border: 0; padding: 0; background: transparent; font-weight: inherit; }
+.transaction-sort:hover, .transaction-table th[aria-sort] .transaction-sort { color: var(--text); }
 .transaction-table td { font-size: 14px; }
 .transaction-table .table-check { width: 36px; text-align: center; }
 .table-check input { width: 18px; height: 18px; min-height: 0; margin: 0; vertical-align: middle; accent-color: var(--accent); }
