@@ -4,6 +4,7 @@ import { assignCardCategories, isSpending, normalizeCategoryText, recheckCardTra
 import { buildCategoryLookup } from './card-category-groups.js';
 import { installCategoryGroups } from './card-category-ui.js';
 import { installCardCategoryPicker } from './card-category-picker.js';
+import { installSpendingCharts } from './card-spending-charts.js';
 import { validDate } from './domain.js';
 import { downloadText } from './export.js';
 import { getLedger, updateLedger } from './storage.js';
@@ -80,6 +81,7 @@ export function installCardSpending({ t, accountName, money, onChange }) {
     $('card-recheck-status').textContent = changed ? t('cardRecheckResult').replaceAll('{count}', changed) : t('noBulkCategoryChanges');
   } });
   const showCategoryGroups = installCategoryGroups({ t, money, onChange });
+  const drawSpendingCharts = installSpendingCharts({ t, money, chooseCategory: activateCategoryFilter });
   $('open-category-groups').addEventListener('click', () => showCategoryGroups(names, selectedRange));
 
   function syncSelection() {
@@ -198,7 +200,7 @@ export function installCardSpending({ t, accountName, money, onChange }) {
     $('card-previous').disabled = !start || saving;
     $('card-next').disabled = start + pageSize >= filtered.length || saving;
     $('card-page').textContent = `${start + 1}–${Math.min(start + pageSize, filtered.length)} / ${filtered.length}`;
-    for (const button of $('card-categories').querySelectorAll('[data-category]')) {
+    for (const button of $('card-panel').querySelectorAll('[data-category]')) {
       button.setAttribute('aria-pressed', String(button.dataset.category === filter.value));
     }
     syncSelection();
@@ -210,6 +212,11 @@ export function installCardSpending({ t, accountName, money, onChange }) {
     page = 0;
     $('card-recheck-status').textContent = '';
     renderRows();
+  }
+  function activateCategoryFilter(category) {
+    filter.value = filter.value === category ? 'all' : category;
+    resetSelectionForFilter();
+    filter.focus();
   }
   search.addEventListener('input', resetSelectionForFilter);
   filter.addEventListener('change', resetSelectionForFilter);
@@ -285,10 +292,13 @@ export function installCardSpending({ t, accountName, money, onChange }) {
       new Option(t('needsReview'), 'needsReview'), ...categories.map(category => new Option(t(category), category)));
     filter.value = currentFilter;
     $('card-net').textContent = rows.length ? money(summary.netSpending) : '—';
+    $('card-net').classList.toggle('positive', summary.netSpending > 0);
+    $('card-net').classList.toggle('negative', summary.netSpending < 0);
     $('card-refunds').textContent = rows.length ? money(summary.refunds) : '—';
     $('card-payments').textContent = rows.length ? money(summary.payments) : '—';
     $('card-credits').textContent = rows.length ? money(summary.statementCredits) : '—';
     $('card-review-count').textContent = String(summary.reviewCount);
+    drawSpendingCharts(rows, range, names);
     $('card-categories').replaceChildren(...summary.categories.map(({ category, amount }) => {
       const item = document.createElement('li');
       const action = document.createElement('button');
@@ -297,13 +307,10 @@ export function installCardSpending({ t, accountName, money, onChange }) {
       action.type = 'button';
       action.dataset.category = category;
       action.setAttribute('aria-controls', 'card-rows');
-      action.addEventListener('click', () => {
-        filter.value = filter.value === category ? 'all' : category;
-        resetSelectionForFilter();
-        filter.focus();
-      });
+      action.addEventListener('click', () => activateCategoryFilter(category));
       name.textContent = t(category);
       total.textContent = money(amount);
+      total.className = amount > 0 ? 'positive' : amount < 0 ? 'negative' : '';
       action.append(name, total);
       item.append(action);
       return item;

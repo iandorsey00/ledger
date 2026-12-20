@@ -48,18 +48,44 @@
         <div class="card-review-controls">
           <button id="open-category-groups" class="quiet" type="button" data-copy="categorizeGroups">Categorize groups</button>
           <button id="card-import" class="quiet" type="button" data-copy="import">Import</button>
+          <button id="card-spending-png" class="secondary" type="button" data-copy="spendingDownloadPng" disabled>Download PNG</button>
         </div>
       </div>
       <dl class="spending-metrics">
         <div><dt data-copy="netSpending">Net spending</dt><dd id="card-net">—</dd></div>
+        <div><dt data-copy="spendingMonthlyAverage">Average monthly spending</dt><dd id="card-monthly-average">—</dd></div>
         <div><dt data-copy="refunds">Refunds</dt><dd id="card-refunds">—</dd></div>
         <div><dt data-copy="cardPayments">Card payments</dt><dd id="card-payments">—</dd></div>
         <div><dt data-copy="statementCredits">Statement credits</dt><dd id="card-credits">—</dd></div>
         <div><dt data-copy="needsReview">Needs review</dt><dd id="card-review-count">0</dd></div>
       </dl>
       <p class="muted" data-copy="cardTotalsHelp">Net spending includes classified purchases, fees and interest, less refunds.</p>
+      <p id="card-spending-png-error" class="form-error" role="alert"></p>
+      <p id="card-chart-empty" class="muted" data-copy="spendingChartsEmpty" hidden>No spending or refunds recorded in this period.</p>
+      <div id="card-spending-pies" class="spending-pie-grid" hidden>
+        <figure class="spending-figure" aria-labelledby="category-pie-title">
+          <figcaption><h3 id="category-pie-title" data-copy="spendingCategoryPie">Charges by category</h3><p class="muted" data-copy="spendingPieBasis">Charges before refunds</p></figcaption>
+          <div class="spending-pie-content">
+            <svg id="category-pie" viewBox="0 0 120 120" aria-hidden="true"></svg>
+            <ul class="spending-pie-legend" id="category-pie-legend"></ul>
+          </div>
+        </figure>
+        <figure class="spending-figure" id="card-share-pie" aria-labelledby="card-pie-title" hidden>
+          <figcaption><h3 id="card-pie-title" data-copy="spendingCardPie">Charges by card</h3><p class="muted" data-copy="spendingPieBasis">Charges before refunds</p></figcaption>
+          <div class="spending-pie-content">
+            <svg id="card-pie" viewBox="0 0 120 120" aria-hidden="true"></svg>
+            <ul class="spending-pie-legend" id="card-pie-legend"></ul>
+          </div>
+        </figure>
+      </div>
+      <figure class="spending-figure spending-monthly" id="card-monthly-section" aria-labelledby="card-monthly-title" hidden>
+        <figcaption><h3 id="card-monthly-title" data-copy="spendingMonthlyChart">Net spending by month</h3><p class="muted" id="card-monthly-coverage"></p></figcaption>
+        <div class="spending-monthly-scroll" tabindex="0" role="region" aria-labelledby="card-monthly-title">
+          <ol class="spending-monthly-bars" id="card-monthly-bars"></ol>
+        </div>
+      </figure>
       <div id="card-categories-group" hidden>
-        <h3 data-copy="spendingByCategory">Spending by category</h3>
+        <h3 data-copy="spendingByCategory">Net spending by category</h3>
         <ul class="category-totals" id="card-categories"></ul>
       </div>
       <div class="chart-heading transaction-heading">

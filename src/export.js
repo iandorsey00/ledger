@@ -17,6 +17,20 @@ export function downloadText(filename, text, type) {
   setTimeout(() => URL.revokeObjectURL(link.href), 0);
 }
 
+export function downloadPng(canvas, filename) {
+  return new Promise((resolve, reject) => {
+    canvas.toBlob(blob => {
+      if (!blob) { reject(new Error('PNG encoding failed')); return; }
+      const link = document.createElement('a');
+      link.href = URL.createObjectURL(blob);
+      link.download = filename;
+      link.click();
+      setTimeout(() => URL.revokeObjectURL(link.href), 0);
+      resolve();
+    }, 'image/png');
+  });
+}
+
 export function drawReport(canvas, report, mode, currency = 'USD') {
   const context = canvas.getContext('2d');
   const width = 1200;
