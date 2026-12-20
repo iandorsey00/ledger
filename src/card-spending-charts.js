@@ -1,20 +1,19 @@
-import { spendingCategories } from './card-categories.js';
-import { cardSpendingReport, displaySpendingMonth, spendingAxis } from './card-spending-report.js';
+import { cardSpendingReport, displaySpendingMonth, spendingCategoryColor, spendingColor, spendingStacks } from './card-spending-report.js';
 import { downloadPng } from './export.js';
 import { drawSpendingPng } from './spending-png.js';
 
 const $ = id => document.getElementById(id);
 const svgNamespace = 'http://www.w3.org/2000/svg';
-const palette = [
-  '#416dba', '#d18134', '#308783', '#935ea7', '#a18031', '#cc6379', '#518b52', '#7662bd',
-  '#347b9f', '#ae5860', '#817247', '#5a79a7', '#bd693b', '#4a8a75', '#9b6388', '#a5932d',
-  '#696d80', '#7c8490', '#5f8994'
-];
-
 function shape(tag, attributes) {
   const node = document.createElementNS(svgNamespace, tag);
   for (const [name, value] of Object.entries(attributes)) node.setAttribute(name, value);
   return node;
+}
+
+function colorSwatch(color) {
+  const swatch = shape('svg', { viewBox: '0 0 12 12', 'aria-hidden': 'true' });
+  swatch.append(shape('rect', { x: 0, y: 0, width: 12, height: 12, rx: 3, fill: color }));
+  return swatch;
 }
 
 function pie(drawing, legend, series, money, chooseCategory) {
@@ -38,27 +37,24 @@ function pie(drawing, legend, series, money, chooseCategory) {
       entry.setAttribute('aria-controls', 'card-rows');
       entry.addEventListener('click', () => chooseCategory(item.key));
     }
-    const swatch = shape('svg', { viewBox: '0 0 12 12', 'aria-hidden': 'true' });
-    swatch.append(shape('rect', { x: 0, y: 0, width: 12, height: 12, rx: 3, fill: item.color }));
     const title = document.createElement('span');
     const value = document.createElement('strong');
     const proportion = document.createElement('small');
     title.textContent = item.label;
     value.textContent = money(item.amount);
     proportion.textContent = percent.format(share);
-    entry.append(swatch, title, value, proportion);
+    entry.append(colorSwatch(item.color), title, value, proportion);
     li.append(entry);
     return li;
   }));
 }
 
-function monthlyBars(months, formatter, money, t) {
-  const axis = spendingAxis(months);
-  const y = fraction => 5 + fraction * 100;
-  $('card-monthly-bars').replaceChildren(...months.map(month => {
+function monthlyBars(layout, formatter, money, t, selected, onSelect) {
+  const y = fraction => 5 + fraction * (layout.height - 10);
+  $('card-monthly-bars').replaceChildren(...layout.bars.map(month => {
     const item = document.createElement('li');
-    const graph = shape('svg', { viewBox: '0 0 100 110', preserveAspectRatio: 'none', 'aria-hidden': 'true' });
-    const zero = y(axis.zero);
+    const graph = shape('svg', { viewBox: `0 0 100 ${layout.height}`, height: layout.height, preserveAspectRatio: 'none', 'aria-hidden': 'true' });
+    const zero = y(layout.zero);
     const line = shape('line', {
       x1: 0, y1: zero, x2: 100, y2: zero, stroke: 'var(--muted)',
       'stroke-width': 1, 'vector-effect': 'non-scaling-stroke'
@@ -71,18 +67,53 @@ function monthlyBars(months, formatter, money, t) {
     if (month.net === null) {
       item.className = 'spending-gap';
       line.setAttribute('stroke-dasharray', '3 3');
-    } else if (month.net) {
-      const barHeight = Math.max(1, Math.abs(zero - y(axis.at(month.net))));
-      item.className = month.net > 0 ? 'positive' : 'negative';
-      graph.append(shape('rect', {
-        x: 25, y: month.net > 0 ? zero - barHeight : zero, width: 50, height: barHeight, rx: 1,
-        fill: month.net > 0 ? 'var(--positive)' : 'var(--negative)'
-      }));
-    } else {
+    } else if (!month.segments.length) {
       graph.append(shape('circle', { cx: 50, cy: zero, r: 2, fill: 'var(--muted)' }));
     }
-    graph.prepend(line);
-    item.append(graph, monthName, amount);
+    for (const segment of month.segments) {
+      const bar = shape('rect', {
+        x: 21, width: 58, y: y(Math.min(segment.from, segment.to)),
+        height: Math.abs(y(segment.from) - y(segment.to)), fill: spendingCategoryColor(segment.key),
+        'data-category': segment.key, 'data-direction': segment.amount > 0 ? 'positive' : 'negative'
+      });
+      const title = shape('title', {});
+      title.textContent = `${t(segment.key)} · ${money(segment.amount)}`;
+      bar.append(title);
+      graph.append(bar);
+    }
+    graph.append(line);
+    if (month.net === null) item.append(graph, monthName, amount);
+    else {
+      amount.className = month.net > 0 ? 'positive' : month.net < 0 ? 'negative' : '';
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.dataset.month = month.start;
+      button.setAttribute('aria-controls', 'card-monthly-detail');
+      button.setAttribute('aria-pressed', String(selected === month.start));
+      button.addEventListener('click', () => onSelect(month));
+      button.append(graph, monthName, amount);
+      item.append(button);
+    }
+    return item;
+  }));
+  $('card-monthly-legend').replaceChildren(...layout.categories.map(key => {
+    const item = document.createElement('li');
+    item.append(colorSwatch(spendingCategoryColor(key)), t(key));
+    return item;
+  }));
+}
+
+function monthlyDetails(month, formatter, money, t) {
+  $('card-monthly-detail').hidden = !month;
+  if (!month) return;
+  $('card-monthly-detail-title').textContent = displaySpendingMonth(month, formatter);
+  $('card-monthly-detail-empty').hidden = Boolean(month.segments.length);
+  $('card-monthly-detail-list').replaceChildren(...month.segments.map(segment => {
+    const item = document.createElement('li');
+    const value = document.createElement('strong');
+    value.textContent = money(segment.amount);
+    value.className = segment.amount > 0 ? 'positive' : 'negative';
+    item.append(colorSwatch(spendingCategoryColor(segment.key)), t(segment.key), value);
     return item;
   }));
 }
@@ -90,17 +121,18 @@ function monthlyBars(months, formatter, money, t) {
 export function installSpendingCharts({ t, money, chooseCategory }) {
   let current;
   let exporting = false;
+  let selectedMonth;
   const download = $('card-spending-png');
   download.addEventListener('click', async () => {
     if (exporting || !current?.report.recordedMonths) return;
-    const { report, range, byCategory, byCard, monthFormatter } = current;
+    const { report, range, byCategory, byCard, monthFormatter, stacks } = current;
     download.disabled = true;
     exporting = true;
     $('card-spending-png-error').textContent = '';
     try {
       const canvas = document.createElement('canvas');
       const cardShares = byCard.map(item => ({ amount: item.amount, color: item.color, label: item.publicLabel }));
-      drawSpendingPng(canvas, { report, range, byCategory, byCard: cardShares, monthFormatter, money, t });
+      drawSpendingPng(canvas, { report, range, byCategory, byCard: cardShares, monthFormatter, money, t, stacks });
       await downloadPng(canvas, `ledger-card-spending-${range.endDate}.png`);
     } catch {
       $('card-spending-png-error').textContent = t('spendingPngError');
@@ -112,16 +144,17 @@ export function installSpendingCharts({ t, money, chooseCategory }) {
 
   return (rows, range, names) => {
     const report = cardSpendingReport(rows, range);
+    const stacks = spendingStacks(report.months);
     const keys = [...names.keys()];
     const byCategory = report.categoryCharges.map(item => ({ ...item, label: t(item.key),
-      color: palette[spendingCategories.indexOf(item.key) % palette.length] ?? palette.at(-1) }));
+      color: spendingCategoryColor(item.key) }));
     const byCard = names.size > 1 ? report.cardCharges.map(item => {
       const position = keys.indexOf(item.key);
-      return { ...item, label: names.get(item.key), color: palette[position % palette.length],
+      return { ...item, label: names.get(item.key), color: spendingColor(position),
         publicLabel: t('spendingAnonymousCard').replaceAll('{count}', position + 1) };
     }) : [];
     const monthFormatter = new Intl.DateTimeFormat(document.documentElement.lang, { month: 'short', year: 'numeric', timeZone: 'UTC' });
-    current = { report, range, byCategory, byCard, monthFormatter };
+    current = { report, range, byCategory, byCard, monthFormatter, stacks };
 
     const average = $('card-monthly-average');
     average.textContent = report.average === null ? '—' : money(report.average);
@@ -136,10 +169,19 @@ export function installSpendingCharts({ t, money, chooseCategory }) {
     $('card-chart-empty').hidden = Boolean(report.recordedMonths);
     download.disabled = exporting || !report.recordedMonths;
     $('card-spending-png-error').textContent = '';
+    const previous = stacks.bars.find(month => month.start === selectedMonth && month.net !== null);
+    selectedMonth = previous?.start;
+    monthlyDetails(previous, monthFormatter, money, t);
     if (report.recordedMonths) {
       const coverage = t('spendingMonthlyCoverage').replaceAll('{months}', report.recordedMonths).replaceAll('{total}', report.periodMonths);
       $('card-monthly-coverage').textContent = coverage;
-      monthlyBars(report.months, monthFormatter, money, t);
+      monthlyBars(stacks, monthFormatter, money, t, selectedMonth, month => {
+        selectedMonth = month.start === selectedMonth ? undefined : month.start;
+        for (const button of $('card-monthly-bars').querySelectorAll('button[data-month]')) {
+          button.setAttribute('aria-pressed', String(button.dataset.month === selectedMonth));
+        }
+        monthlyDetails(selectedMonth ? month : undefined, monthFormatter, money, t);
+      });
     }
   };
 }

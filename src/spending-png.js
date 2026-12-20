@@ -1,4 +1,4 @@
-import { displaySpendingMonth, spendingAxis } from './card-spending-report.js';
+import { displaySpendingMonth, spendingCategoryColor, spendingStacks } from './card-spending-report.js';
 
 const width = 1200;
 const padding = 52;
@@ -32,12 +32,16 @@ function drawPie(ctx, series, heading, x, y, availableWidth, money, percent) {
   }
 }
 
-export function drawSpendingPng(canvas, { report, range, byCategory, byCard, monthFormatter, money, t }) {
+export function drawSpendingPng(canvas, { report, range, byCategory, byCard, monthFormatter, money, t, stacks = spendingStacks(report.months) }) {
   const monthsPerRow = Math.min(10, report.months.length);
   const rows = Math.ceil(report.months.length / monthsPerRow);
   const pieHeight = byCategory.length ? Math.max(220, 66 + Math.max(byCategory.length, byCard.length) * 23) : 0;
   const top = 258 + pieHeight;
-  const height = top + rows * 152 + padding;
+  const legendColumns = 5;
+  const legendRows = Math.ceil(stacks.categories.length / legendColumns);
+  const barsTop = top + 78 + legendRows * 23;
+  const rowHeight = stacks.height + 64;
+  const height = barsTop + rows * rowHeight + padding;
   const scale = Math.min(1, 8192 / height, Math.sqrt(10_000_000 / (width * height)));
   canvas.width = Math.floor(width * scale);
   canvas.height = Math.floor(height * scale);
@@ -76,25 +80,35 @@ export function drawSpendingPng(canvas, { report, range, byCategory, byCard, mon
   ctx.font = font(14);
   const explanation = t('spendingMonthlyCoverage').replaceAll('{months}', report.recordedMonths).replaceAll('{total}', report.periodMonths);
   ctx.fillText(explanation, padding, top + 24, pageWidth);
-  const axis = spendingAxis(report.months);
+  ctx.fillText(t('spendingStackHelp'), padding, top + 44, pageWidth);
+  const legendSlot = pageWidth / legendColumns;
+  stacks.categories.forEach((key, index) => {
+    const x = padding + legendSlot * (index % legendColumns);
+    const y = top + 68 + Math.floor(index / legendColumns) * 23;
+    ctx.fillStyle = spendingCategoryColor(key);
+    ctx.fillRect(x, y - 10, 11, 11);
+    ctx.fillStyle = colors.ink;
+    ctx.fillText(t(key), x + 17, y, legendSlot - 23);
+  });
   const slot = pageWidth / monthsPerRow;
-  report.months.forEach((month, index) => {
+  stacks.bars.forEach((month, index) => {
     const x = padding + slot * (index % monthsPerRow);
-    const y = top + 35 + Math.floor(index / monthsPerRow) * 152;
-    const zero = y + 76 * axis.zero;
+    const y = barsTop + Math.floor(index / monthsPerRow) * rowHeight;
+    const zero = y + stacks.height * stacks.zero;
+    for (const segment of month.segments) {
+      ctx.fillStyle = spendingCategoryColor(segment.key);
+      const start = y + stacks.height * Math.min(segment.from, segment.to);
+      const size = stacks.height * Math.abs(segment.from - segment.to);
+      ctx.fillRect(x + slot * 0.22, start, slot * 0.56, size);
+    }
     ctx.fillStyle = colors.line;
     ctx.fillRect(x, zero, slot, 1);
-    if (month.net) {
-      const barHeight = Math.max(1, Math.abs(zero - (y + 76 * axis.at(month.net))));
-      ctx.fillStyle = month.net > 0 ? colors.positive : colors.negative;
-      ctx.fillRect(x + slot * 0.25, month.net > 0 ? zero - barHeight : zero, slot * 0.5, barHeight);
-    }
     ctx.textAlign = 'center';
     ctx.font = font(12);
     ctx.fillStyle = colors.muted;
-    ctx.fillText(displaySpendingMonth(month, monthFormatter), x + slot / 2, y + 95, slot - 8);
+    ctx.fillText(displaySpendingMonth(month, monthFormatter), x + slot / 2, y + stacks.height + 19, slot - 8);
     ctx.fillStyle = month.net > 0 ? colors.positive : month.net < 0 ? colors.negative : colors.muted;
-    ctx.fillText(month.net === null ? t('spendingNoData') : money(month.net), x + slot / 2, y + 115, slot - 8);
+    ctx.fillText(month.net === null ? t('spendingNoData') : money(month.net), x + slot / 2, y + stacks.height + 39, slot - 8);
     ctx.textAlign = 'left';
   });
 }

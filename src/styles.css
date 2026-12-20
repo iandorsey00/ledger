@@ -51,11 +51,21 @@
 .spending-monthly-scroll { overflow-x: auto; padding-bottom: 5px; margin-top: 10px; }
 .spending-monthly-bars { display: flex; min-width: max-content; margin: 0; padding: 0; list-style: none; }
 .spending-monthly-bars li { flex: 1 0 94px; max-width: 160px; text-align: center; }
-.spending-monthly-bars li > span, .spending-monthly-bars li > strong { display: block; padding: 0 6px; font-size: 13px; }
-.spending-monthly-bars li > span { color: var(--muted); }
-.spending-monthly-bars li > strong { margin-top: 3px; font-variant-numeric: tabular-nums; }
-.spending-monthly-bars svg { width: 100%; height: 110px; margin: 0; }
+.spending-monthly-bars button { border: 0; padding: 0 0 5px; background: transparent; width: 100%; font-weight: 450; }
+.spending-monthly-bars button:hover, .spending-monthly-bars button[aria-pressed="true"] { background: var(--bg); }
+.spending-monthly-bars button:focus-visible { outline-offset: -2px; }
+.spending-monthly-bars span, .spending-monthly-bars strong { display: block; padding: 0 6px; font-size: 13px; }
+.spending-monthly-bars span { color: var(--muted); }
+.spending-monthly-bars strong { margin-top: 3px; font-variant-numeric: tabular-nums; }
+.spending-monthly-bars svg { width: 100%; margin: 0; }
 .spending-monthly-bars .spending-gap { color: var(--muted); }
+.monthly-stack-help { margin-top: 4px; }
+.monthly-stack-legend, .monthly-stack-detail ul { list-style: none; margin: 12px 0; padding: 0; display: flex; flex-wrap: wrap; gap: 8px 14px; font-size: 13px; }
+.monthly-stack-legend li, .monthly-stack-detail li { display: flex; align-items: center; gap: 6px; }
+.monthly-stack-legend svg, .monthly-stack-detail svg { width: 11px; height: 11px; flex: 0 0 11px; margin: 0; }
+.monthly-stack-detail { border-top: 1px solid var(--line); margin-top: 14px; padding-top: 11px; }
+.monthly-stack-detail h4 { margin: 0 0 4px; }
+.monthly-stack-detail strong { margin-left: 3px; font-variant-numeric: tabular-nums; }
 #card-categories-group, .transaction-heading { margin-top: 24px; }
 .category-totals { list-style: none; padding: 0; margin: 12px 0 0; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 24px; }
 .category-totals li { border-bottom: 1px solid var(--line); }
