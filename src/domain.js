@@ -1,3 +1,13 @@
+const cents = value => BigInt(Math.round(value * 100));
+const fromCents = value => Number(value) / 100;
+export const balanceDifference = (ending, beginning) => fromCents(cents(ending) - cents(beginning));
+const combinedBalance = components => fromCents(components.reduce((sum, part) => sum + cents(part.observation.balance), 0n));
+
+export function validDate(date) {
+  return typeof date === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(date)
+    && Number.isFinite(Date.parse(date)) && new Date(date).toISOString().slice(0, 10) === date;
+}
+
 export function normalizeObservations(observations) {
   const byDate = new Map();
   for (const item of observations) {
@@ -20,7 +30,7 @@ export function combineAccountObservations(observations, accountIds) {
   return dates.flatMap(date => {
     const components = accountIds.map(accountId => ({ accountId, observation: observationOnOrBefore(grouped.get(accountId), date) }));
     if (components.some(component => !component.observation)) return [];
-    return [{ date, balance: components.reduce((sum, component) => sum + component.observation.balance, 0), components }];
+    return [{ date, balance: combinedBalance(components), components }];
   });
 }
 
@@ -31,11 +41,11 @@ export function combineSynchronizedAccountObservations(observations, accountIds)
   const commonDates = [...new Set(grouped.get(accountIds[0]).map(item => item.date))].filter(date => accountIds.every(id => grouped.get(id).some(item => item.date === date))).sort();
   const combined = commonDates.map(date => {
     const components = accountIds.map(accountId => ({ accountId, observation: grouped.get(accountId).find(item => item.date === date) }));
-    return { date, balance: components.reduce((sum, component) => sum + component.observation.balance, 0), components, synchronized: true };
+    return { date, balance: combinedBalance(components), components, synchronized: true };
   });
   const latestComponents = accountIds.map(accountId => ({ accountId, observation: grouped.get(accountId).at(-1) }));
   const latestDate = latestComponents.map(component => component.observation.date).sort().at(-1);
-  if (!combined.some(item => item.date === latestDate)) combined.push({ date: latestDate, balance: latestComponents.reduce((sum, component) => sum + component.observation.balance, 0), components: latestComponents, synchronized: latestComponents.every(component => component.observation.date === latestDate) });
+  if (!combined.some(item => item.date === latestDate)) combined.push({ date: latestDate, balance: combinedBalance(latestComponents), components: latestComponents, synchronized: latestComponents.every(component => component.observation.date === latestDate) });
   return combined.sort((a, b) => a.date.localeCompare(b.date));
 }
 
@@ -60,7 +70,7 @@ export function combineDepositObservations(observations, accounts) {
       if (observation) components.push({ accountId: id, observation });
     }
     if (!components.length) return [];
-    return [{ date, balance: components.reduce((sum, component) => sum + component.observation.balance, 0), components, synchronized: components.every(component => component.observation.date === date) }];
+    return [{ date, balance: combinedBalance(components), components, synchronized: components.every(component => component.observation.date === date) }];
   });
 }
 
@@ -70,7 +80,7 @@ export function calculateReport(observations, startDate, endDate) {
   const beginning = observationOnOrBefore(normalized, startDate);
   const ending = observationOnOrBefore(normalized, endDate);
   if (!beginning || !ending || beginning.date > ending.date) return null;
-  const change = ending.balance - beginning.balance;
+  const change = balanceDifference(ending.balance, beginning.balance);
   return {
     requestedStart: startDate,
     requestedEnd: endDate,
@@ -83,13 +93,13 @@ export function calculateReport(observations, startDate, endDate) {
 }
 
 export function presetRange(preset, endDate) {
-  const end = new Date(`${endDate}T12:00:00`);
+  const end = new Date(`${endDate}T00:00:00Z`);
   const start = new Date(end);
-  if (preset === '7D') start.setDate(start.getDate() - 7);
-  if (preset === '30D') start.setDate(start.getDate() - 30);
-  if (preset === '90D') start.setDate(start.getDate() - 90);
-  if (preset === '1Y') start.setFullYear(start.getFullYear() - 1);
-  if (preset === 'YTD') start.setMonth(0, 1);
+  if (preset === '7D') start.setUTCDate(start.getUTCDate() - 7);
+  if (preset === '30D') start.setUTCDate(start.getUTCDate() - 30);
+  if (preset === '90D') start.setUTCDate(start.getUTCDate() - 90);
+  if (preset === '1Y') start.setUTCFullYear(start.getUTCFullYear() - 1);
+  if (preset === 'YTD') start.setUTCMonth(0, 1);
   return { startDate: start.toISOString().slice(0, 10), endDate };
 }
 

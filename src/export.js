@@ -1,11 +1,11 @@
 import { label } from './i18n.js';
-import { chartLabelIndices, chartTimeTicks } from './domain.js';
+import { balanceDifference, chartLabelIndices, chartTimeTicks } from './domain.js';
 
 const csvEscape = value => `"${String(value).replaceAll('"', '""')}"`;
 
 export function summaryCsv(report, mode = 'en') {
   const headers = [label('date', mode), label('balance', mode), label('balanceChange', mode)];
-  const rows = report.observations.map((item, index) => [item.date, item.balance.toFixed(2), index ? (item.balance - report.observations[index - 1].balance).toFixed(2) : '']);
+  const rows = report.observations.map((item, index) => [item.date, item.balance.toFixed(2), index ? balanceDifference(item.balance, report.observations[index - 1].balance).toFixed(2) : '']);
   return `\uFEFF${[headers, ...rows].map(row => row.map(csvEscape).join(',')).join('\r\n')}\r\n`;
 }
 
@@ -32,7 +32,8 @@ export function drawReport(canvas, report, mode, currency = 'USD') {
   };
   context.fillStyle = '#f4f3ef'; context.fillRect(0, 0, width, height);
   context.fillStyle = '#181817'; context.font = '700 48px Helvetica Neue, Arial, sans-serif'; context.fillText('家计 · Ledger', 72, 82);
-  const viewName = report.viewKey ? label(report.viewKey, mode) : report.viewName || label('summaryOnly', mode);
+  const viewName = ['totalDeposits', 'availableCash', 'checking', 'savings', 'cd', 'other'].includes(report.viewKey)
+    ? label(report.viewKey, mode) : label('account', mode);
   const periodName = report.periodKey ? label(report.periodKey, mode) : report.periodLabel || '';
   context.fillStyle = '#63635f'; context.font = '24px Helvetica Neue, Arial, sans-serif'; context.fillText(`${viewName} · ${label('summaryOnly', mode)}`, 72, 124);
   context.fillStyle = '#63635f'; context.font = '22px Helvetica Neue, Arial, sans-serif'; context.fillText(label('currentBalance', mode), 72, 205);

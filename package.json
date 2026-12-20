@@ -1,8 +1,9 @@
 {
   "name": "kakei-ledger",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "private": true,
   "type": "module",
+  "files": ["index.html", "src/*.js", "src/*.css", "scripts/server.js", "test/*.test.js", "CHANGELOG.md"],
   "scripts": {
     "start": "node scripts/server.js",
     "test": "node --test",
